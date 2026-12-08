@@ -36,6 +36,7 @@ ROOT_DIR = Path(__file__).resolve().parent.parent
 DATA_DIR = ROOT_DIR / "data"
 GLOSSARY_PATH = DATA_DIR / "zh_tw_glossary.json"
 ZH_CACHE_PATH = DATA_DIR / "zh_cache.json"
+BWIKI_TW_PATH = DATA_DIR / "bwiki_tw.json"
 
 GOLDMINE_API = "https://api.lastcloudia-goldmine.com/api/lake-goldmine/"
 IMAGEKIT_CDN = "https://ik.imagekit.io/lake/last-cloudia-goldmine/original"
@@ -1309,6 +1310,7 @@ def build_curated_guides() -> dict[str, Any]:
 
 def main() -> int:
     glossary = load_json_file(GLOSSARY_PATH, {})
+    bwiki_tw = load_json_file(BWIKI_TW_PATH, {"units": {}, "arks": {}, "skills": {}, "equips": {}})
     translator = BatchTranslator(ZH_CACHE_PATH)
 
     status_log: dict[str, Any] = {
@@ -1399,27 +1401,79 @@ def main() -> int:
     texts_equips = [eq["desc"] for eq in equips_norm if eq.get("desc") and (eq["id"] in aer_equip_ids or eq.get("rarityRank", 0) >= 6)]
     translator.translate_missing(texts_equips, "核心／乙太裝備效果")
 
-    # 回填翻譯進所有資料物件
+    # 回填翻譯與 BWIKI 官方繁體中文資料進所有物件
+    bw_units = bwiki_tw.get("units", {})
+    bw_arks = bwiki_tw.get("arks", {})
+    bw_skills = bwiki_tw.get("skills", {})
+    bw_equips = bwiki_tw.get("equips", {})
+
     for u in units_merged:
         u["summaryZh"] = translator.get(u.get("summaryEn", "")) or u.get("summaryEn", "")
+        base_uid = u["id"].replace("_insight", "")
+        bw_u = bw_units.get(base_uid)
+        if bw_u:
+            if bw_u.get("nameZh"):
+                u["nameZh"] = ("【啟示】" if u.get("isInsight") else "") + bw_u["nameZh"]
+            if bw_u.get("traits"):
+                for idx, t in enumerate(u.get("traits", [])):
+                    if idx < len(bw_u["traits"]):
+                        if bw_u["traits"][idx].get("name"):
+                            t["name"] = bw_u["traits"][idx]["name"]
+                        if bw_u["traits"][idx].get("desc"):
+                            t["descZh"] = bw_u["traits"][idx]["desc"]
+            if bw_u.get("attacks"):
+                for atk in u.get("attacks", []):
+                    bw_atk = bw_u["attacks"].get(atk.get("slot"))
+                    if bw_atk:
+                        if bw_atk.get("name"):
+                            atk["name"] = bw_atk["name"]
+                        if bw_atk.get("desc"):
+                            atk["descZh"] = bw_atk["desc"]
         for t in u.get("traits", []):
-            t["descZh"] = translator.get(t.get("desc", "")) or t.get("desc", "")
+            if not t.get("descZh"):
+                t["descZh"] = translator.get(t.get("desc", "")) or t.get("desc", "")
         for atk in u.get("attacks", []):
-            atk["descZh"] = translator.get(atk.get("desc", "")) or atk.get("desc", "")
+            if not atk.get("descZh"):
+                atk["descZh"] = translator.get(atk.get("desc", "")) or atk.get("desc", "")
 
     for a in arks_merged:
         a["summaryZh"] = translator.get(a.get("summaryEn", "")) or a.get("summaryEn", "")
-        a["traitDescZh"] = translator.get(a.get("traitDesc", "")) or a.get("traitDesc", "")
-        if a.get("arkSkill"):
+        bw_a = bw_arks.get(a["id"])
+        if bw_a:
+            if bw_a.get("nameZh"):
+                a["nameZh"] = bw_a["nameZh"]
+            if bw_a.get("traitDescZh"):
+                a["traitDescZh"] = bw_a["traitDescZh"]
+            if a.get("arkSkill") and bw_a.get("arkSkillDescZh"):
+                a["arkSkill"]["descZh"] = bw_a["arkSkillDescZh"]
+        if not a.get("traitDescZh"):
+            a["traitDescZh"] = translator.get(a.get("traitDesc", "")) or a.get("traitDesc", "")
+        if a.get("arkSkill") and not a["arkSkill"].get("descZh"):
             a["arkSkill"]["descZh"] = translator.get(a["arkSkill"].get("desc", "")) or a["arkSkill"].get("desc", "")
 
     for sk in skills_norm:
+        bw_s = bw_skills.get(sk["id"])
+        if bw_s:
+            if bw_s.get("nameZh"):
+                sk["nameZh"] = bw_s["nameZh"]
+            if bw_s.get("descZh"):
+                sk["descZh"] = bw_s["descZh"]
         if not sk.get("nameZh") and sk["id"] in active_skill_ids:
             sk["nameZh"] = translator.get(sk["name"]) or ""
-        sk["descZh"] = translator.get(sk.get("desc", "")) or sk.get("desc", "")
+        if not sk.get("descZh"):
+            sk["descZh"] = translator.get(sk.get("desc", "")) or sk.get("desc", "")
 
     for eq in equips_norm:
-        eq["descZh"] = translator.get(eq.get("desc", "")) or eq.get("desc", "")
+        bw_e = bw_equips.get(eq["id"])
+        if bw_e:
+            if bw_e.get("nameZh"):
+                eq["nameZh"] = bw_e["nameZh"]
+            if bw_e.get("descZh"):
+                eq["descZh"] = bw_e["descZh"]
+            if bw_e.get("sourceZh"):
+                eq["sourceZh"] = bw_e["sourceZh"]
+        if not eq.get("descZh"):
+            eq["descZh"] = translator.get(eq.get("desc", "")) or eq.get("desc", "")
 
     reroll_zh = [
         {

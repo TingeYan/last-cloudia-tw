@@ -201,7 +201,7 @@ export function renderArksView(container, ctx) {
         <h4 class="wiki-h4">乙太 100% 獎勵裝備（AER）</h4>
         <div class="skill-row" style="margin-bottom:12px;">
           <div class="skill-row-main">
-            <div class="skill-row-title">${escapeHtml(aerEquip.name)} <span class="badge">${escapeHtml(aerEquip.typeZh)}</span></div>
+            <div class="skill-row-title">${escapeHtml(formatDisplayName(aerEquip))} <span class="badge">${escapeHtml(aerEquip.typeZh)}</span></div>
             <div class="skill-row-desc">${escapeHtml(aerEquip.descZh || aerEquip.desc || '純數值強化裝備')}</div>
           </div>
         </div>

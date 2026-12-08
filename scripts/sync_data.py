@@ -32,6 +32,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+from zh_rules import translate_desc_rule, translate_skill_name_rule
+
 ROOT_DIR = Path(__file__).resolve().parent.parent
 DATA_DIR = ROOT_DIR / "data"
 GLOSSARY_PATH = DATA_DIR / "zh_tw_glossary.json"
@@ -323,17 +325,23 @@ SKILL_RULE_PATTERNS: list[tuple[str, str]] = [
 ]
 
 
+def has_cjk(text: str) -> bool:
+    return bool(re.search(r"[\u4e00-\u9fff]", text or ""))
+
+
+def has_kana(text: str) -> bool:
+    return bool(re.search(r"[\u3040-\u30ff]", text or ""))
+
+
 def rule_translate_skill(text: str, allow_partial: bool = False) -> str | None:
     """針對常見標準數值/屬性增傷技能進行 0ms 本地直譯。"""
     t = (text or "").strip()
     if not t:
         return ""
-    out = t
-    for pat, rep in SKILL_RULE_PATTERNS:
-        out = re.sub(pat, rep, out, flags=re.I)
+    out = translate_desc_rule(t)
     if allow_partial:
         return out
-    stripped = re.sub(r"\b(HP|MP|STR|DEF|INT|MND|SCT|SC|AP|Lv|AER)\b", "", out)
+    stripped = re.sub(r"\b(HP|MP|STR|DEF|INT|MND|SCT|SC|AP|Lv|AER|LB)\b", "", out)
     ascii_words = re.findall(r"[A-Za-z]{2,}", stripped)
     if not ascii_words:
         return out
@@ -1440,8 +1448,11 @@ def main() -> int:
         a["summaryZh"] = translator.get(a.get("summaryEn", "")) or a.get("summaryEn", "")
         bw_a = bw_arks.get(a["id"])
         if bw_a:
-            if bw_a.get("nameZh"):
-                a["nameZh"] = bw_a["nameZh"]
+            bw_name = bw_a.get("nameZh") or ""
+            if bw_name and not has_kana(bw_name):
+                a["nameZh"] = bw_name
+            elif not a.get("nameZh") and bw_name:
+                a["nameZh"] = bw_name
             if bw_a.get("traitDescZh"):
                 a["traitDescZh"] = bw_a["traitDescZh"]
             if a.get("arkSkill") and bw_a.get("arkSkillDescZh"):
@@ -1454,12 +1465,18 @@ def main() -> int:
     for sk in skills_norm:
         bw_s = bw_skills.get(sk["id"])
         if bw_s:
-            if bw_s.get("nameZh"):
-                sk["nameZh"] = bw_s["nameZh"]
+            bw_sn = bw_s.get("nameZh") or ""
+            if bw_sn and has_cjk(bw_sn) and not has_kana(bw_sn):
+                sk["nameZh"] = bw_sn
             if bw_s.get("descZh"):
                 sk["descZh"] = bw_s["descZh"]
         if not sk.get("nameZh") and sk["id"] in active_skill_ids:
-            sk["nameZh"] = translator.get(sk["name"]) or ""
+            # 優先使用詞庫／快取（需確定含漢字且非日文）或結構化名稱規則轉換
+            cached_n = translator.cache.get(sk["name"], "")
+            if cached_n and has_cjk(cached_n) and not has_kana(cached_n):
+                sk["nameZh"] = cached_n
+            else:
+                sk["nameZh"] = translate_skill_name_rule(sk["name"])
         if not sk.get("descZh"):
             sk["descZh"] = translator.get(sk.get("desc", "")) or sk.get("desc", "")
 

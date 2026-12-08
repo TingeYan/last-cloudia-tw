@@ -252,7 +252,7 @@ def translate_skill_name_rule(en_name: str) -> str:
     return out if changed else ""
 
 
-def translate_desc_rule(text: str) -> str:
+def translate_desc_rule(text: str, strict_pure: bool = True) -> str:
     t = (text or "").strip()
     if not t:
         return ""
@@ -261,4 +261,9 @@ def translate_desc_rule(text: str) -> str:
         out = re.sub(pat, rep, out, flags=re.I)
     out = re.sub(r"[ \t]{2,}", " ", out)
     out = out.replace("： ", "：").replace(" 、", "、").replace(" ,", "，").replace(" .", "。")
+    if strict_pure:
+        # 允許常見縮寫詞；若仍留有普通英文單字（如 Wide-area / combo），代表此規則無法完整翻譯，不輸出半中半英火星文
+        cleaned = re.sub(r"\b(HP|MP|STR|DEF|INT|MND|SCT|SC|AP|Lv|AER|LB|ATK|MAG|PVP|PVE|GVG|CRT)\b", "", out, flags=re.I)
+        if re.search(r"[A-Za-z]{2,}", cleaned):
+            return ""
     return out.strip()

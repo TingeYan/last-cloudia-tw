@@ -24,6 +24,7 @@ import sys
 import tempfile
 import time
 import threading
+import unicodedata
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -339,6 +340,8 @@ def rule_translate_skill(text: str, allow_partial: bool = False) -> str | None:
     if not t:
         return ""
     out = translate_desc_rule(t)
+    if not out:
+        return None
     if allow_partial:
         return out
     stripped = re.sub(r"\b(HP|MP|STR|DEF|INT|MND|SCT|SC|AP|Lv|AER|LB)\b", "", out)
@@ -366,7 +369,8 @@ class BatchTranslator:
             return t
         if t in self.cache:
             return post_edit_zh(self.cache[t])
-        return post_edit_zh(rule_translate_skill(t, allow_partial=True) or t)
+        ruled = translate_desc_rule(t, strict_pure=True)
+        return post_edit_zh(ruled) if ruled else ""
 
     def translate_missing(self, texts: list[str], label: str = "") -> None:
         if self.rate_limited:
@@ -377,10 +381,10 @@ class BatchTranslator:
         seen: set[str] = set()
         for raw in texts:
             t = (raw or "").strip()
-            if not t or t in seen or t in self.cache:
+            if not t or t in seen or (t in self.cache and self.cache[t]):
                 continue
             ruled = rule_translate_skill(t, allow_partial=False)
-            if ruled is not None:
+            if ruled:
                 self.cache[t] = ruled
                 self.dirty = True
                 continue
@@ -463,7 +467,8 @@ class BatchTranslator:
 # ================= 名稱對齊與資料標準化 =================
 
 def clean_name_key(name: str) -> str:
-    s = re.sub(r"\[Insight\]", "", name, flags=re.I)
+    s = unicodedata.normalize("NFKD", name or "").encode("ascii", "ignore").decode("ascii")
+    s = re.sub(r"\[Insight\]", "", s, flags=re.I)
     s = s.replace("\n", " ")
     s = re.sub(r"[^a-zA-Z0-9\s]", " ", s)
     s = re.sub(r"\s+", " ", s).strip().lower()
@@ -475,15 +480,17 @@ def match_goldmine_unit(sheet_name: str, gm_units: list[dict[str, Any]]) -> dict
     base = re.sub(r"\[Insight\]", "", sheet_name, flags=re.I).replace("\n", " ").strip()
     base_low = re.sub(r"\s+", " ", base).lower()
     key_clean = clean_name_key(base)
+    key_nospace = key_clean.replace(" ", "")
     before_comma = clean_name_key(base.split(",")[0])
 
     # 1. 精確英文比對
     for u in gm_units:
         if u["name"].lower() == base_low:
             return u
-    # 2. 清理標點比對
+    # 2. 清理標點與重音比對 / 無空白完全比對
     for u in gm_units:
-        if clean_name_key(u["name"]) == key_clean:
+        uk = clean_name_key(u["name"])
+        if uk == key_clean or uk.replace(" ", "") == key_nospace:
             return u
     # 3. 逗號前主稱（如 Telestio, God of Ruin -> Telestio）
     if before_comma and len(before_comma) >= 3:
@@ -1440,9 +1447,15 @@ def main() -> int:
         for t in u.get("traits", []):
             if not t.get("descZh"):
                 t["descZh"] = translator.get(t.get("desc", "")) or t.get("desc", "")
+            cached_tn = translator.cache.get(t.get("name", ""), "")
+            if cached_tn and has_cjk(cached_tn) and not has_kana(cached_tn):
+                t["name"] = cached_tn
         for atk in u.get("attacks", []):
             if not atk.get("descZh"):
                 atk["descZh"] = translator.get(atk.get("desc", "")) or atk.get("desc", "")
+            cached_an = translator.cache.get(atk.get("name", ""), "")
+            if cached_an and has_cjk(cached_an) and not has_kana(cached_an):
+                atk["name"] = cached_an
 
     for a in arks_merged:
         a["summaryZh"] = translator.get(a.get("summaryEn", "")) or a.get("summaryEn", "")

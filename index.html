@@ -4,8 +4,8 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <meta name="theme-color" content="#1D4ED8" />
-  <meta name="description" content="最後的克勞迪亞（Last Cloudia）全繁中攻略 PWA：PvE/Arena/GVG 強度榜、實戰配裝推薦、聖物評分與首抽攻略。" />
-  <title>最後的克勞迪亞｜繁中攻略強度榜</title>
+  <meta name="description" content="最後的克勞迪亞（Last Cloudia）繁體中文 Wiki 攻略站：最強角色排行榜與配裝推薦、最強聖物排行、首抽與新手開局攻略。" />
+  <title>最後的克勞迪亞｜繁中 Wiki 攻略</title>
   <link rel="manifest" href="./manifest.webmanifest" />
   <link rel="icon" type="image/svg+xml" href="./assets/icon.svg" />
   <link rel="stylesheet" href="./styles/main.css" />
@@ -16,8 +16,8 @@
       <div class="brand">
         <img src="./assets/icon.svg" alt="APP 圖示" class="brand-icon" width="32" height="32" />
         <div>
-          <h1 class="brand-title">最後的克勞迪亞 繁中攻略</h1>
-          <p class="brand-sub" id="sync-status-text">載入強度榜與攻略資料中…</p>
+          <h1 class="brand-title">最後的克勞迪亞 攻略 Wiki</h1>
+          <p class="brand-sub" id="sync-status-text">載入排行榜與攻略資料中…</p>
         </div>
       </div>
       <div class="header-actions">
@@ -27,51 +27,45 @@
     </div>
 
     <nav class="desktop-nav" aria-label="主導覽列">
-      <button type="button" class="nav-tab is-active" data-tab="units">🏆 角色強度榜＆配裝</button>
-      <button type="button" class="nav-tab" data-tab="arks">📜 聖物評分＆技能</button>
-      <button type="button" class="nav-tab" data-tab="guides">🌱 首抽＆攻略懶人包</button>
-      <button type="button" class="nav-tab" data-tab="builder">⚙️ SC 配裝試算</button>
+      <button type="button" class="nav-tab is-active" data-tab="units">🏆 最強角色排行＆配裝</button>
+      <button type="button" class="nav-tab" data-tab="arks">📜 最強聖物排行</button>
+      <button type="button" class="nav-tab" data-tab="guides">🌱 首抽＆新手攻略</button>
     </nav>
   </header>
 
   <main class="app-main" id="app-main">
     <div class="loading-box" id="initial-loader">
       <div class="spinner" aria-hidden="true"></div>
-      <p>正在載入全繁中強度榜與實戰攻略…</p>
+      <p>正在載入排行榜與繁中攻略…</p>
     </div>
   </main>
 
   <nav class="mobile-nav" aria-label="手機底部導覽列">
     <button type="button" class="m-nav-btn is-active" data-tab="units">
       <span class="m-nav-icon" aria-hidden="true">🏆</span>
-      <span>角色榜</span>
+      <span>角色排行</span>
     </button>
     <button type="button" class="m-nav-btn" data-tab="arks">
       <span class="m-nav-icon" aria-hidden="true">📜</span>
-      <span>聖物榜</span>
+      <span>聖物排行</span>
     </button>
     <button type="button" class="m-nav-btn" data-tab="guides">
       <span class="m-nav-icon" aria-hidden="true">🌱</span>
       <span>首抽攻略</span>
     </button>
-    <button type="button" class="m-nav-btn" data-tab="builder">
-      <span class="m-nav-icon" aria-hidden="true">⚙️</span>
-      <span>配裝試算</span>
-    </button>
   </nav>
 
-  <!-- 通用詳情彈窗 -->
+  <!-- Wiki 攻略詳情彈窗 -->
   <div class="modal-backdrop" id="detail-modal" hidden role="dialog" aria-modal="true" aria-labelledby="modal-title">
     <div class="modal-panel">
       <div class="modal-header">
-        <h2 id="modal-title" class="modal-title">詳細攻略</h2>
+        <h2 id="modal-title" class="modal-title">攻略詳情</h2>
         <button type="button" class="btn-icon" id="modal-close-btn" aria-label="關閉視窗">✕</button>
       </div>
       <div class="modal-body" id="modal-body"></div>
     </div>
   </div>
 
-  <!-- 輕量浮動提示 -->
   <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
 
   <script type="module" src="./src/app.js"></script>

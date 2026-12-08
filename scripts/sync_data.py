@@ -356,8 +356,8 @@ class BatchTranslator:
         if re.fullmatch(r"[A-Za-z]{2,4}\s*[+-]\d+%?", t):
             return t
         if t in self.cache:
-            return self.cache[t]
-        return rule_translate_skill(t, allow_partial=True) or t
+            return post_edit_zh(self.cache[t])
+        return post_edit_zh(rule_translate_skill(t, allow_partial=True) or t)
 
     def translate_missing(self, texts: list[str], label: str = "") -> None:
         if self.rate_limited:
@@ -1175,20 +1175,34 @@ def generate_unit_build_guide(
             recommended_skills.append(rec)
 
     equip_tips: list[str] = []
+    recommended_arks: list[dict[str, str]] = []
     if is_pdps:
         if prefers_single:
-            equip_tips.append("單武器流派：選單一把對應屬性高白字武器，飾品撐物理傷害上限或屬性增傷。")
+            equip_tips.append("單武器流派：裝單一把本屬性頂級武器，飾品撐物理傷害上限或屬性增傷。")
         elif has_dw or any(r["enName"] == "Dual Wield" for r in recommended_skills):
-            equip_tips.append("二刀流：主手配本屬性神武；若關卡抗性高可搭大聖堂乙太獎勵「無屬性槍（三皇之戒/無屬槍系列）」無視抗性。")
+            equip_tips.append("二刀流：主手配本屬性神武；對高抗性關卡建議搭大聖堂乙太「無屬槍 (Trishula)」無視抗性。")
         equip_tips.append(f"可裝備類型：{'、'.join(unit.get('equippablesZh') or ['依星盤'])}")
+        recommended_arks = [
+            {"name": "破神大戰 / 建御雷 / 須佐之男 (UR)", "reason": "物理高上限與強力聖物主動技"},
+            {"name": "沙蟲 (SSR) / 飛空艇隆瓦利翁 (SSR)", "reason": "常駐可習得二刀流與榮耀之姿等核心技"},
+        ]
     elif is_mage:
-        equip_tips.append("法師流派：優先裝備高 INT 雙杖（二刀流撐魔攻）或帶「魔法詠唱縮短」之杖與飾品。")
+        equip_tips.append("法師流派：裝備高 INT 雙杖或縮短詠唱時間之武器與飾品。")
+        recommended_arks = [
+            {"name": "失落的馬格努斯神都 / 天照 (UR)", "reason": "大幅提升魔法傷害與上限"},
+            {"name": "魔法書／索拉里斯 / 隱藏財寶 (SSR/SR)", "reason": "補齊高階詠唱、MP 與屬性魔傷"},
+        ]
     else:
-        equip_tips.append("輔助/坦克流派：優先堆疊生存、異常抗性、減傷與 SCT 回復速度裝備。")
+        equip_tips.append("輔助/坦克流派：優先堆疊生存減傷、異常抗性與 SCT 回復速度。")
+        recommended_arks = [
+            {"name": "野獸的救贖 / 聖者行進 / 貝爾=德=歐格", "reason": "全隊減傷、回氣輔助與異常防護"},
+            {"name": "大天使的微笑 / 魔導士的祈禱 (SSR/SR)", "reason": "強化補量、MP 續戰與救場能力"},
+        ]
 
     return {
         "highlightBoardSkills": highlight_board,
         "recommendedSkills": recommended_skills,
+        "recommendedArks": recommended_arks,
         "equipTips": equip_tips,
     }
 
@@ -1311,7 +1325,6 @@ def main() -> int:
     gm_units = normalize_goldmine_units(units_pkg.get("units", []), glossary)
     gm_arks = normalize_goldmine_arks(arks_pkg.get("arks", []), glossary)
     equips_norm = normalize_equips(equips_pkg.get("equips", []), glossary)
-    materials_norm = normalize_materials(items_pkg.get("items", []))
     status_log["sources"]["goldmine"] = "ok"
 
     print("[2/5] 正在抓取 Google 試算表權威強度榜（角色／聖物／首抽指引）...", flush=True)
@@ -1444,7 +1457,6 @@ def main() -> int:
     atomic_write_json(DATA_DIR / "units.json", units_merged)
     atomic_write_json(DATA_DIR / "arks.json", arks_merged)
     atomic_write_json(DATA_DIR / "equips.json", equips_norm)
-    atomic_write_json(DATA_DIR / "materials.json", materials_norm)
     atomic_write_json(
         guides_path,
         {
@@ -1460,7 +1472,6 @@ def main() -> int:
         "arks": len(arks_merged),
         "skills": len(skills_norm),
         "equips": len(equips_norm),
-        "materials": len(materials_norm),
         "bahaPosts": len(baha_posts),
         "zhCacheEntries": len(translator.cache),
     }

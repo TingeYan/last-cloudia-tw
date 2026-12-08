@@ -1,18 +1,14 @@
-import { closeModal, showToast } from './utils.js';
-import { loadUserState, persistUserState } from './storage.js';
+import { closeModal } from './utils.js';
 import { renderUnitsView } from './views/unitsView.js';
 import { renderArksView } from './views/arksView.js';
-import { renderBuilderView } from './views/builderView.js';
 import { renderGuidesView } from './views/guidesView.js';
 
 const state = {
   activeTab: 'units',
-  user: { starredUnits: [], starredArks: [], savedBuilds: [] },
   ui: {
-    units: { query: '', sort: 'pve', role: 'all', attr: 'all', onlyStarred: false, limit: 36 },
-    arks: { query: '', sort: 'best', rarity: 'all', onlyStarred: false, limit: 36 },
-    builder: { unitId: '', arkId: '', maxSc: 110, skillIds: [], equipIds: [], skillQuery: '', buildName: '' },
-    guides: { subTab: 'reroll', bahaQuery: '', matQuery: '' }
+    units: { query: '', sort: 'pve', role: 'all', attr: 'all', limit: 60 },
+    arks: { query: '', sort: 'best', rarity: 'all', limit: 48 },
+    guides: { subTab: 'reroll', bahaQuery: '' }
   }
 };
 
@@ -31,85 +27,14 @@ function buildIndices(raw) {
   const skillMap = new Map(raw.skills.map((s) => [s.id, s]));
   const equipMap = new Map(raw.equips.map((e) => [e.id, e]));
 
-  const skillSourcesMap = new Map();
-  for (const ark of raw.arks) {
-    for (const ls of (ark.learnableSkills || [])) {
-      const list = skillSourcesMap.get(ls.id) || [];
-      list.push({
-        arkId: ark.id,
-        arkName: ark.name,
-        arkNameZh: ark.nameZh || '',
-        rarity: ark.rarity
-      });
-      skillSourcesMap.set(ls.id, list);
-    }
-  }
-
   return {
     ...raw,
     unitMap,
     arkMap,
     skillMap,
-    equipMap,
-    skillSourcesMap
+    equipMap
   };
 }
-
-const actions = {
-  async toggleStarUnit(unitId) {
-    const set = new Set(state.user.starredUnits);
-    let starred = false;
-    if (set.has(unitId)) set.delete(unitId);
-    else {
-      set.add(unitId);
-      starred = true;
-    }
-    state.user.starredUnits = [...set];
-    await persistUserState(state.user);
-    return starred;
-  },
-
-  async toggleStarArk(arkId) {
-    const set = new Set(state.user.starredArks);
-    let starred = false;
-    if (set.has(arkId)) set.delete(arkId);
-    else {
-      set.add(arkId);
-      starred = true;
-    }
-    state.user.starredArks = [...set];
-    await persistUserState(state.user);
-    return starred;
-  },
-
-  async saveBuild(build) {
-    state.user.savedBuilds = [build, ...state.user.savedBuilds.filter((b) => b.id !== build.id)];
-    await persistUserState(state.user);
-  },
-
-  async deleteBuild(buildId) {
-    state.user.savedBuilds = state.user.savedBuilds.filter((b) => b.id !== buildId);
-    await persistUserState(state.user);
-  },
-
-  openBuilderForUnit(unitId) {
-    state.ui.builder.unitId = unitId;
-    state.ui.builder.skillIds = [];
-    state.ui.builder.equipIds = [];
-    switchTab('builder');
-  },
-
-  loadBuildIntoBuilder(build) {
-    state.ui.builder.unitId = build.unitId;
-    state.ui.builder.arkId = build.arkId || '';
-    state.ui.builder.maxSc = build.maxSc || 110;
-    state.ui.builder.skillIds = [...(build.skillIds || [])];
-    state.ui.builder.equipIds = [...(build.equipIds || [])];
-    state.ui.builder.buildName = build.name || '';
-    switchTab('builder');
-    showToast(`已載入方案：「${build.name}」`);
-  }
-};
 
 function switchTab(tabKey) {
   state.activeTab = tabKey;
@@ -123,12 +48,11 @@ function switchTab(tabKey) {
 function renderCurrentTab() {
   const main = document.getElementById('app-main');
   if (!main || !db) return;
-  const ctx = { db, state, actions };
+  const ctx = { db, state };
 
   if (state.activeTab === 'units') renderUnitsView(main, ctx);
   else if (state.activeTab === 'arks') renderArksView(main, ctx);
   else if (state.activeTab === 'guides') renderGuidesView(main, ctx);
-  else if (state.activeTab === 'builder') renderBuilderView(main, ctx);
 }
 
 function updateNetworkBadge() {
@@ -188,23 +112,20 @@ async function bootstrap() {
 
   const statusEl = document.getElementById('sync-status-text');
   try {
-    const [units, arks, skills, equips, materials, guides, meta, userState] = await Promise.all([
+    const [units, arks, skills, equips, guides, meta] = await Promise.all([
       loadJson('./data/units.json'),
       loadJson('./data/arks.json'),
       loadJson('./data/skills.json'),
       loadJson('./data/equips.json'),
-      loadJson('./data/materials.json'),
       loadJson('./data/guides.json'),
-      loadJson('./data/meta.json'),
-      loadUserState()
+      loadJson('./data/meta.json')
     ]);
 
-    db = buildIndices({ units, arks, skills, equips, materials, guides, meta });
-    state.user = userState;
+    db = buildIndices({ units, arks, skills, equips, guides, meta });
 
     if (statusEl) {
-      const synced = meta?.syncedAt ? meta.syncedAt.slice(0, 10) : '本地快取';
-      statusEl.textContent = `全繁中強度榜 · 角色 ${units.length} · 聖物 ${arks.length} · ${synced}`;
+      const synced = meta?.syncedAt ? meta.syncedAt.slice(0, 10) : '最新';
+      statusEl.textContent = `Wiki 強度榜 · 角色 ${units.length} · 聖物 ${arks.length} · 更新 ${synced}`;
     }
 
     renderCurrentTab();
@@ -214,7 +135,7 @@ async function bootstrap() {
       main.innerHTML = `
         <div class="empty-box">
           <h3>資料載入失敗</h3>
-          <p>請透過 <code>start_app.ps1</code> 啟動本機伺服器後瀏覽。</p>
+          <p>請透過網頁伺服器開啟，勿直接雙擊本機檔案。</p>
           <p class="card-sub">${String(err?.message || err)}</p>
         </div>
       `;

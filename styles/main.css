@@ -353,6 +353,11 @@ img {
   color: var(--primary);
 }
 
+.avatar-sm .avatar-wrap {
+  width: 36px;
+  height: 36px;
+}
+
 .avatar-wrap img {
   width: 100%;
   height: 100%;
@@ -455,6 +460,49 @@ img {
   border-radius: var(--radius-sm);
   padding: 10px 12px;
   margin-bottom: 12px;
+}
+
+.tier-section {
+  margin-bottom: 18px;
+}
+
+.tier-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 8px 12px;
+  border-radius: var(--radius-sm);
+  margin-bottom: 10px;
+  font-weight: 800;
+  font-size: 14px;
+  border-left: 4px solid var(--primary);
+  background: var(--surface);
+  border-top: 1px solid var(--border);
+  border-right: 1px solid var(--border);
+  border-bottom: 1px solid var(--border);
+}
+
+.tier-header.is-ss { border-left-color: #D97706; background: #FFFBEB; color: #92400E; }
+.tier-header.is-s { border-left-color: #1D4ED8; background: #EFF6FF; color: #1E40AF; }
+.tier-header.is-a { border-left-color: #15803D; background: #F0FDF4; color: #166534; }
+.tier-header.is-b { border-left-color: #64748B; background: #F8FAFC; color: #334155; }
+
+.wiki-h4 {
+  margin: 14px 0 8px;
+  padding-bottom: 4px;
+  font-size: 15px;
+  font-weight: 800;
+  color: var(--text);
+  border-bottom: 2px solid var(--border);
+}
+
+.res-weak { color: #DC2626; font-weight: 700; }
+.res-strong { color: #15803D; font-weight: 700; }
+
+.mode-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
 }
 
 .btn-star {
@@ -802,7 +850,7 @@ img {
 
   .mobile-nav {
     display: grid;
-    grid-template-columns: repeat(4, 1fr);
+    grid-template-columns: repeat(3, 1fr);
     position: fixed;
     bottom: 0;
     left: 0;

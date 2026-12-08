@@ -1,4 +1,4 @@
-const CACHE_NAME = 'lc-guide-v3';
+const CACHE_NAME = 'lc-guide-v4';
 const APP_SHELL = [
   './',
   './index.html',
@@ -6,18 +6,15 @@ const APP_SHELL = [
   './assets/icon.svg',
   './styles/main.css',
   './src/app.js',
-  './src/storage.js',
   './src/utils.js',
   './src/views/unitsView.js',
   './src/views/arksView.js',
-  './src/views/builderView.js',
   './src/views/guidesView.js',
   './data/meta.json',
   './data/units.json',
   './data/arks.json',
   './data/skills.json',
   './data/equips.json',
-  './data/materials.json',
   './data/guides.json'
 ];
 

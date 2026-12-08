@@ -13,17 +13,20 @@
 <body>
   <header class="app-header">
     <div class="header-inner">
-      <div class="brand">
-        <img src="./assets/icon.svg" alt="APP 圖示" class="brand-icon" width="32" height="32" />
-        <div>
-          <h1 class="brand-title">最後的克勞迪亞 攻略 Wiki</h1>
-          <p class="brand-sub" id="sync-status-text">載入排行榜與攻略資料中…</p>
+      <div class="header-top-row">
+        <div class="brand">
+          <img src="./assets/icon.svg" alt="APP 圖示" class="brand-icon" width="32" height="32" />
+          <div class="brand-text">
+            <h1 class="brand-title">最後的克勞迪亞 攻略 Wiki</h1>
+            <p class="brand-sub" id="sync-status-text">載入排行榜與攻略資料中…</p>
+          </div>
         </div>
+        <span class="offline-badge" id="network-badge" title="離線與 PWA 快取狀態">連線中</span>
       </div>
       <div class="header-actions">
-        <span class="offline-badge" id="network-badge" title="離線與 PWA 快取狀態">連線中</span>
+        <span class="header-hint">若畫面仍為舊版可點右側按鈕</span>
         <button type="button" class="btn btn-outline btn-sm" id="clear-cache-btn" title="清除暫存與 Service Worker 並重新載入最新版">🔄 清理暫存</button>
-        <button type="button" class="btn btn-outline btn-sm" id="install-pwa-btn" hidden>安裝 APP</button>
+        <button type="button" class="btn btn-outline btn-sm" id="install-pwa-btn" hidden>📲 安裝 APP</button>
       </div>
     </div>
 
@@ -64,8 +67,13 @@
         <button type="button" class="btn-icon" id="modal-close-btn" aria-label="關閉視窗">✕</button>
       </div>
       <div class="modal-body" id="modal-body"></div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-outline btn-sm" id="modal-footer-close-btn">✕ 關閉詳情視窗</button>
+      </div>
     </div>
   </div>
+
+  <button type="button" class="back-to-top" id="back-to-top-btn" hidden aria-label="回到頁面頂端">↑ 頂部</button>
 
   <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
 

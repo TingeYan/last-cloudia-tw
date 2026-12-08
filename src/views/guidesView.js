@@ -1,4 +1,6 @@
 import { escapeHtml, formatDisplayName, renderAvatar, formatScore, attrBadgeClass } from '../utils.js';
+import { showUnitWikiModal } from './unitsView.js';
+import { showArkDetail } from './arksView.js';
 
 export function renderGuidesView(container, ctx) {
   const { db, state } = ctx;
@@ -39,32 +41,40 @@ export function renderGuidesView(container, ctx) {
   function paint() {
     if (ui.subTab === 'reroll') {
       bodyEl.innerHTML = `
+        <div class="ux-hint-bar">
+          <span>💡 直接點擊下方推薦角色或 SSR 聖物列，即可立刻開啟該角色配裝／星盤與聖物詳情。</span>
+        </div>
         <div class="panel" style="margin-bottom:14px;">
           <h2 class="panel-title">首抽推薦角色（常駐／降臨祭 PvE ≥ 9.3）</h2>
           <p class="card-sub" style="margin:0 0 10px;">
-            依最新強度榜自動篩選目前開局最值得鎖定的常駐與英雄降臨祭（DoH）頂級角色（詳細配裝可回「角色排行」查看）。
+            依最新強度榜自動篩選目前開局最值得鎖定的常駐與英雄降臨祭（DoH）頂級角色（點擊列可看配裝）。
           </p>
-          <div class="table-wrap">
-            <table class="data-table">
+          <div class="table-wrap has-mobile-cards">
+            <table class="data-table mobile-cards">
               <thead>
                 <tr><th>角色</th><th>PvE</th><th>屬性／定位</th><th>卡池</th><th>開局簡評</th></tr>
               </thead>
               <tbody>
                 ${topRerollUnits.map((u) => `
-                  <tr>
-                    <td>
-                      <div style="display:flex;align-items:center;gap:8px;">
-                        <div class="avatar-sm" style="flex-shrink:0;">${renderAvatar(u.icon, u.name, u.name)}</div>
-                        <strong>${escapeHtml(formatDisplayName(u))}</strong>
+                  <tr class="is-clickable-row" data-unit-id="${escapeHtml(u.id)}" style="cursor:pointer;">
+                    <td data-label="角色" data-full="true">
+                      <div style="display:flex;align-items:center;gap:8px;justify-content:space-between;width:100%;">
+                        <div style="display:flex;align-items:center;gap:8px;min-width:0;">
+                          <div class="avatar-sm" style="flex-shrink:0;">${renderAvatar(u.icon, u.name, u.name)}</div>
+                          <strong style="overflow-wrap:anywhere;">${escapeHtml(formatDisplayName(u))}</strong>
+                        </div>
+                        <span style="color:var(--primary);font-size:12px;font-weight:700;flex-shrink:0;">配裝 →</span>
                       </div>
                     </td>
-                    <td><strong>${escapeHtml(formatScore(u.scores?.pve))}</strong></td>
-                    <td>
-                      <span class="badge ${attrBadgeClass(u.attr)}">${escapeHtml(u.attrZh)}</span>
-                      ${(u.rolesZh || []).slice(0, 2).map((r) => `<span class="badge">${escapeHtml(r)}</span>`).join(' ')}
+                    <td data-label="PvE 評分"><strong>${escapeHtml(formatScore(u.scores?.pve))}</strong></td>
+                    <td data-label="屬性／定位">
+                      <span>
+                        <span class="badge ${attrBadgeClass(u.attr)}">${escapeHtml(u.attrZh)}</span>
+                        ${(u.rolesZh || []).slice(0, 2).map((r) => `<span class="badge">${escapeHtml(r)}</span>`).join(' ')}
+                      </span>
                     </td>
-                    <td>${escapeHtml(u.availabilityZh)}</td>
-                    <td>${escapeHtml((u.summaryZh || '').slice(0, 95))}${(u.summaryZh || '').length > 95 ? '…' : ''}</td>
+                    <td data-label="卡池分類">${escapeHtml(u.availabilityZh)}</td>
+                    <td data-label="開局簡評" data-full="true">${escapeHtml((u.summaryZh || '').slice(0, 95))}${(u.summaryZh || '').length > 95 ? '…' : ''}</td>
                   </tr>
                 `).join('')}
               </tbody>
@@ -74,17 +84,22 @@ export function renderGuidesView(container, ctx) {
 
         <div class="panel" style="margin-bottom:14px;">
           <h2 class="panel-title">開局必拿常駐 SSR 聖物（無限首抽／自選目標）</h2>
-          <div class="table-wrap">
-            <table class="data-table">
+          <div class="table-wrap has-mobile-cards">
+            <table class="data-table mobile-cards">
               <thead>
                 <tr><th>聖物</th><th>技能/乙太分</th><th>核心必取原因</th></tr>
               </thead>
               <tbody>
                 ${mustHaveSsrArks.map((a) => `
-                  <tr>
-                    <td><strong>${escapeHtml(formatDisplayName(a))}</strong></td>
-                    <td>技能 ${escapeHtml(formatScore(a.scores?.learnables))} / 乙太 ${escapeHtml(formatScore(a.scores?.aer))}</td>
-                    <td>${escapeHtml((a.summaryZh || '').slice(0, 120))}${(a.summaryZh || '').length > 120 ? '…' : ''}</td>
+                  <tr class="is-clickable-row" data-ark-id="${escapeHtml(a.id)}" style="cursor:pointer;">
+                    <td data-label="聖物名稱" data-full="true">
+                      <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;width:100%;">
+                        <strong>${escapeHtml(formatDisplayName(a))}</strong>
+                        <span style="color:var(--primary);font-size:12px;font-weight:700;flex-shrink:0;">詳情 →</span>
+                      </div>
+                    </td>
+                    <td data-label="技能／乙太分">技能 ${escapeHtml(formatScore(a.scores?.learnables))} / 乙太 ${escapeHtml(formatScore(a.scores?.aer))}</td>
+                    <td data-label="核心必取原因" data-full="true">${escapeHtml((a.summaryZh || '').slice(0, 120))}${(a.summaryZh || '').length > 120 ? '…' : ''}</td>
                   </tr>
                 `).join('')}
               </tbody>
@@ -134,17 +149,17 @@ export function renderGuidesView(container, ctx) {
 
         <div class="panel">
           <h2 class="panel-title">常駐農素材／刷乙太 (AER) 推薦關卡</h2>
-          <div class="table-wrap">
-            <table class="data-table">
+          <div class="table-wrap has-mobile-cards">
+            <table class="data-table mobile-cards">
               <thead>
                 <tr><th>推薦關卡</th><th>主要目標</th><th>操作要點</th></tr>
               </thead>
               <tbody>
                 ${spots.map((s) => `
                   <tr>
-                    <td><strong>${escapeHtml(s.stage)}</strong></td>
-                    <td>${escapeHtml(s.target)}</td>
-                    <td>${escapeHtml(s.tip)}</td>
+                    <td data-label="推薦關卡"><strong>${escapeHtml(s.stage)}</strong></td>
+                    <td data-label="主要目標" data-full="true">${escapeHtml(s.target)}</td>
+                    <td data-label="操作要點" data-full="true">${escapeHtml(s.tip)}</td>
                   </tr>
                 `).join('')}
               </tbody>
@@ -161,7 +176,7 @@ export function renderGuidesView(container, ctx) {
 
     bodyEl.innerHTML = `
       <section class="toolbar">
-        <div class="toolbar-row">
+        <div class="toolbar-row baha-toolbar-row">
           <input type="search" class="input search-input" id="baha-search"
                  placeholder="篩選巴哈攻略關鍵字（如：首抽、配裝、高難、聖物）…"
                  value="${escapeHtml(ui.bahaQuery || '')}" />
@@ -170,6 +185,9 @@ export function renderGuidesView(container, ctx) {
           </a>
         </div>
       </section>
+      <div class="ux-hint-bar">
+        <span>💡 點擊任一文章將另開新視窗前往巴哈姆特《最後的克勞迪亞》哈啦區閱讀完整內文。</span>
+      </div>
       <div class="baha-list">
         ${filtered.map((p) => `
           <a class="baha-item" href="${escapeHtml(p.url)}" target="_blank" rel="noopener noreferrer">
@@ -193,6 +211,18 @@ export function renderGuidesView(container, ctx) {
       paint();
     });
   }
+
+  bodyEl.addEventListener('click', (e) => {
+    const unitRow = e.target.closest('[data-unit-id]');
+    if (unitRow) {
+      showUnitWikiModal(db, unitRow.dataset.unitId);
+      return;
+    }
+    const arkRow = e.target.closest('[data-ark-id]');
+    if (arkRow) {
+      showArkDetail(db, arkRow.dataset.arkId);
+    }
+  });
 
   tabsEl.addEventListener('click', (e) => {
     const btn = e.target.closest('[data-sub]');

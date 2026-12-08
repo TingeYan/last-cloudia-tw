@@ -6,8 +6,8 @@ import { renderGuidesView } from './views/guidesView.js';
 const state = {
   activeTab: 'units',
   ui: {
-    units: { query: '', sort: 'pve', role: 'all', attr: 'all', limit: 60 },
-    arks: { query: '', sort: 'best', rarity: 'all', limit: 48 },
+    units: { query: '', sort: 'pve', role: 'all', attr: 'all', limit: 60, filtersOpen: false },
+    arks: { query: '', sort: 'best', rarity: 'all', limit: 48, filtersOpen: false },
     guides: { subTab: 'reroll', bahaQuery: '' }
   }
 };
@@ -116,12 +116,23 @@ function bindGlobalEvents() {
   });
 
   document.getElementById('modal-close-btn')?.addEventListener('click', closeModal);
+  document.getElementById('modal-footer-close-btn')?.addEventListener('click', closeModal);
   document.getElementById('detail-modal')?.addEventListener('click', (e) => {
     if (e.target.id === 'detail-modal') closeModal();
   });
   document.addEventListener('keydown', (e) => {
     if (e.key === 'Escape') closeModal();
   });
+
+  const topBtn = document.getElementById('back-to-top-btn');
+  if (topBtn) {
+    const syncTopBtn = () => {
+      topBtn.hidden = window.scrollY < 320;
+    };
+    window.addEventListener('scroll', syncTopBtn, { passive: true });
+    topBtn.addEventListener('click', () => window.scrollTo({ top: 0, behavior: 'smooth' }));
+    syncTopBtn();
+  }
 
   window.addEventListener('online', updateNetworkBadge);
   window.addEventListener('offline', updateNetworkBadge);
@@ -191,7 +202,7 @@ async function bootstrap() {
 
     if (statusEl) {
       const synced = formatSyncedLabel(meta?.syncedAt);
-      statusEl.textContent = `Wiki 強度榜 · 角色 ${units.length} · 聖物 ${arks.length} · 更新 ${synced}`;
+      statusEl.textContent = `角色 ${units.length} · 聖物 ${arks.length} · 更新 ${synced}`;
     }
 
     if (forceBypassHttpCache) {

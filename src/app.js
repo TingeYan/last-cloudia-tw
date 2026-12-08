@@ -1,4 +1,4 @@
-import { closeModal } from './utils.js';
+import { closeModal, showToast } from './utils.js';
 import { renderUnitsView } from './views/unitsView.js';
 import { renderArksView } from './views/arksView.js';
 import { renderGuidesView } from './views/guidesView.js';
@@ -14,11 +14,58 @@ const state = {
 
 let db = null;
 let deferredInstallPrompt = null;
+let forceBypassHttpCache = false;
+
+function consumeCacheBustQuery() {
+  try {
+    const url = new URL(window.location.href);
+    if (url.searchParams.has('cacheBust')) {
+      forceBypassHttpCache = true;
+      url.searchParams.delete('cacheBust');
+      window.history.replaceState({}, '', url.toString());
+    }
+  } catch {
+    // 靜默忽略
+  }
+}
 
 async function loadJson(path) {
-  const res = await fetch(path);
+  const mode = forceBypassHttpCache ? 'reload' : 'no-cache';
+  const target = forceBypassHttpCache ? `${path}?t=${Date.now()}` : path;
+  const res = await fetch(target, { cache: mode });
   if (!res.ok) throw new Error(`無法載入 ${path} (${res.status})`);
   return res.json();
+}
+
+async function clearAppCachesAndReload() {
+  if (!navigator.onLine) {
+    showToast('目前處於離線狀態，無法重新抓取最新版資料');
+    return;
+  }
+
+  const btn = document.getElementById('clear-cache-btn');
+  if (btn) {
+    btn.disabled = true;
+    btn.textContent = '清理中…';
+  }
+
+  try {
+    if ('caches' in window) {
+      const keys = await caches.keys();
+      await Promise.all(keys.map((k) => caches.delete(k)));
+    }
+    if ('serviceWorker' in navigator) {
+      const regs = await navigator.serviceWorker.getRegistrations();
+      await Promise.all(regs.map((r) => r.unregister()));
+    }
+    showToast('已清除暫存，正在重新載入最新版…');
+  } catch {
+    showToast('清理暫存時發生例外，將強制重新整理…');
+  }
+
+  const nextUrl = new URL(window.location.href);
+  nextUrl.searchParams.set('cacheBust', String(Date.now()));
+  window.location.replace(nextUrl.toString());
 }
 
 function buildIndices(raw) {
@@ -87,6 +134,8 @@ function bindGlobalEvents() {
     if (btn) btn.hidden = false;
   });
 
+  document.getElementById('clear-cache-btn')?.addEventListener('click', clearAppCachesAndReload);
+
   document.getElementById('install-pwa-btn')?.addEventListener('click', async () => {
     if (!deferredInstallPrompt) return;
     deferredInstallPrompt.prompt();
@@ -99,14 +148,31 @@ function bindGlobalEvents() {
 async function registerServiceWorker() {
   if ('serviceWorker' in navigator) {
     try {
-      await navigator.serviceWorker.register('./sw.js');
+      const hadController = Boolean(navigator.serviceWorker.controller);
+      let reloading = false;
+      navigator.serviceWorker.addEventListener('controllerchange', () => {
+        if (hadController && !reloading) {
+          reloading = true;
+          window.location.reload();
+        }
+      });
+      const reg = await navigator.serviceWorker.register('./sw.js', { updateViaCache: 'none' });
+      reg.update().catch(() => {});
     } catch {
       // 靜默降級
     }
   }
 }
 
+function formatSyncedLabel(iso) {
+  if (!iso || typeof iso !== 'string') return '最新';
+  const m = iso.match(/^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})/);
+  if (m) return `${m[2]}-${m[3]} ${m[4]}:${m[5]}`;
+  return iso.slice(0, 10);
+}
+
 async function bootstrap() {
+  consumeCacheBustQuery();
   bindGlobalEvents();
   registerServiceWorker();
 
@@ -124,8 +190,12 @@ async function bootstrap() {
     db = buildIndices({ units, arks, skills, equips, guides, meta });
 
     if (statusEl) {
-      const synced = meta?.syncedAt ? meta.syncedAt.slice(0, 10) : '最新';
+      const synced = formatSyncedLabel(meta?.syncedAt);
       statusEl.textContent = `Wiki 強度榜 · 角色 ${units.length} · 聖物 ${arks.length} · 更新 ${synced}`;
+    }
+
+    if (forceBypassHttpCache) {
+      showToast('已清除暫存並載入最新資料');
     }
 
     renderCurrentTab();

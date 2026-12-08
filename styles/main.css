@@ -834,6 +834,16 @@ img {
     font-size: 11px;
   }
 
+  .header-actions {
+    gap: 6px;
+  }
+
+  .header-actions .btn-sm {
+    padding: 3px 7px;
+    font-size: 11px;
+    white-space: nowrap;
+  }
+
   .offline-badge {
     font-size: 11px;
     padding: 2px 7px;

@@ -2,6 +2,14 @@
 
 本文件記錄《最後的克勞迪亞（Last Cloudia）》繁中攻略強度榜 PWA 之版本更新與資料管線變更。
 
+## [v2.1.2] - 2026-12-08
+
+### ✨ PWA 快取清理與即時更新機制
+- **新增「🔄 清理暫存」一鍵強制更新功能（`index.html`、`src/app.js`、`styles/main.css`）**：
+  - 頂部工具列新增清理暫存按鈕（支援離線防呆提示與 375px 手機版不溢出排版），點擊後自動清空全站 Cache Storage、註銷舊版 Service Worker 並附加一次性 `cacheBust` 參數繞過瀏覽器／CDN HTTP 快取重新載入（載入完成自動還原乾淨網址）。
+- **Service Worker 全面改採連線驗證優先（`sw.js` `lc-guide-v11`）**：
+  - 所有同源靜態資源（HTML / JS / CSS）與 `data/*.json` 均改以 `fetch(req, { cache: 'no-cache' })` 向伺服器核對最新版本，僅於離線時降級讀取本地快取；背景偵測到新版 Service Worker 接管控制權時自動重整頁面，並於頂部狀態列顯示精確至分（`MM-DD HH:mm`）的同步時間。
+
 ## [v2.1.1] - 2026-12-08
 
 ### 🔧 角色英文殘留與退化根因修復

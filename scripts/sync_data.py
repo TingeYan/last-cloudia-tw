@@ -1,0 +1,1476 @@
+#!/usr/bin/env python3
+"""《最後的克勞迪亞》攻略 APP 自動化資料建置管線 v2.0。
+
+資料來源：
+1. Google Sheets 權威強度榜試算表（Unit Tier List / Ark Tier List / Reroll Guide）
+2. Last Cloudia Goldmine 公開 API（完整角色數值、星盤、聖物可學技、裝備與素材）
+3. 巴哈姆特《最後的克勞迪亞》哈啦區（最新繁中攻略心得與情報索引）
+
+核心處理：
+- 智慧角色／聖物映射（支援 [Insight] 啟示形態獨立評分條目與別稱匹配）
+- 三層繁中翻譯管線（專業詞庫 + 規則直譯 + Google Translate 批次翻譯並快取於 data/zh_cache.json + 遊戲術語精校正）
+- 自動分析產出角色「實戰推薦配裝指南」（排除星盤自帶免費技，列出優先聖物技能與出處）
+"""
+
+from __future__ import annotations
+
+import csv
+import html
+import io
+import json
+import os
+import re
+import sys
+import tempfile
+import time
+import threading
+import urllib.error
+import urllib.parse
+import urllib.request
+from concurrent.futures import ThreadPoolExecutor, as_completed
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any
+
+ROOT_DIR = Path(__file__).resolve().parent.parent
+DATA_DIR = ROOT_DIR / "data"
+GLOSSARY_PATH = DATA_DIR / "zh_tw_glossary.json"
+ZH_CACHE_PATH = DATA_DIR / "zh_cache.json"
+
+GOLDMINE_API = "https://api.lastcloudia-goldmine.com/api/lake-goldmine/"
+IMAGEKIT_CDN = "https://ik.imagekit.io/lake/last-cloudia-goldmine/original"
+
+SHEET_ID = "1DlfCFx3-SzIzY1eYUgYuONWCrWLRoaEiJoePVCN2TgQ"
+SHEET_UNIT_TIER_GID = "396161227"
+SHEET_ARK_TIER_GID = "108611762"
+SHEET_REROLL_GID = "806500346"
+
+BAHA_FORUM_URL = "https://forum.gamer.com.tw/B.php?bsn=35735"
+BAHA_GUIDE_URL = "https://forum.gamer.com.tw/B.php?bsn=35735&subbsn=6"
+BAHA_INFO_URL = "https://forum.gamer.com.tw/B.php?bsn=35735&subbsn=7"
+
+USER_AGENT = (
+    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
+    "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36"
+)
+
+
+def fetch_text(url: str, timeout: int = 18) -> str:
+    req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
+    with urllib.request.urlopen(req, timeout=timeout) as resp:
+        return resp.read().decode("utf-8", errors="ignore")
+
+
+def fetch_json(url: str, timeout: int = 25) -> Any:
+    return json.loads(fetch_text(url, timeout=timeout))
+
+
+def fetch_sheet_csv(gid: str) -> list[list[str]]:
+    url = f"https://docs.google.com/spreadsheets/d/{SHEET_ID}/export?format=csv&gid={gid}"
+    raw = fetch_text(url, timeout=20)
+    return list(csv.reader(io.StringIO(raw)))
+
+
+def load_json_file(path: Path, default: Any) -> Any:
+    if not path.exists():
+        return default
+    try:
+        return json.loads(path.read_text(encoding="utf-8"))
+    except Exception:
+        return default
+
+
+def atomic_write_json(path: Path, payload: Any) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp_name = tempfile.mkstemp(dir=str(path.parent), prefix=f".{path.stem}_", suffix=".tmp")
+    tmp_path = Path(tmp_name)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            json.dump(payload, f, ensure_ascii=False, separators=(",", ":"))
+        with tmp_path.open("r", encoding="utf-8") as f:
+            json.load(f)
+        os.replace(tmp_path, path)
+    except Exception:
+        if tmp_path.exists():
+            tmp_path.unlink(missing_ok=True)
+        raise
+
+
+def cdn_url(path: str | None) -> str:
+    if not path or not isinstance(path, str):
+        return ""
+    if path.startswith("http://") or path.startswith("https://"):
+        return path
+    return f"{IMAGEKIT_CDN}{path if path.startswith('/') else '/' + path}"
+
+
+def to_int(val: Any, default: int = 0) -> int:
+    if isinstance(val, (int, float)):
+        return int(val)
+    if isinstance(val, str):
+        s = val.strip().replace(",", "")
+        if s.lstrip("-").isdigit():
+            return int(s)
+    return default
+
+
+def to_score(val: Any) -> float | None:
+    if isinstance(val, (int, float)):
+        v = float(val)
+        return round(v, 1) if v > 0 else 0.0
+    if isinstance(val, str):
+        s = val.strip()
+        if not s or s.upper() in ("TBD", "N/A", "-", "—"):
+            return None
+        try:
+            return round(float(s), 1)
+        except ValueError:
+            return None
+    return None
+
+
+def clean_desc(text: Any) -> str:
+    if not isinstance(text, str):
+        return ""
+    cleaned = (
+        text.replace("{:}", "\n")
+        .replace("{#}", " ")
+        .replace("{##}", " ")
+        .replace("{::}", "\n")
+    )
+    cleaned = re.sub(r"\{[^}]*\}", "", cleaned)
+    cleaned = re.sub(r"[ \t]{2,}", " ", cleaned)
+    cleaned = re.sub(r"\n{3,}", "\n\n", cleaned)
+    return cleaned.strip()
+
+
+def pick_effect_desc(effect_obj: Any) -> str:
+    if not isinstance(effect_obj, dict):
+        return ""
+    orig = effect_obj.get("origEffect")
+    if isinstance(orig, dict) and orig.get("description"):
+        return clean_desc(orig["description"])
+    lake = effect_obj.get("lakeEffect")
+    if isinstance(lake, dict) and lake.get("description"):
+        return clean_desc(lake["description"])
+    return ""
+
+
+def normalize_rarity_label(val: Any) -> str:
+    if val is None:
+        return ""
+    s = str(val).strip()
+    if s.isdigit():
+        return f"★{s}"
+    return s.upper()
+
+
+def rarity_rank(val: Any) -> int:
+    s = str(val or "").strip().upper()
+    order = {"UR": 100, "LR": 90, "SSR": 80, "SR": 70, "R": 60}
+    if s in order:
+        return order[s]
+    if s.isdigit():
+        return int(s)
+    return 0
+
+
+# ================= 繁體中文翻譯與術語校正管線 =================
+
+TERM_CORRECTIONS: list[tuple[str, str]] = [
+    ("雙持武器", "二刀流"),
+    ("雙持", "二刀流"),
+    ("雙刀流", "二刀流"),
+    ("方舟技能", "聖物主動技"),
+    ("方舟特性", "聖物特性"),
+    ("方舟乙太獎勵", "乙太獎勵 (AER)"),
+    ("方舟", "聖物"),
+    ("治療師", "補師"),
+    ("能力板", "星盤"),
+    ("技能板", "星盤"),
+    ("傷害上限提升", "傷害上限"),
+    ("破壞值", "破防值"),
+    ("破壞者", "破防手"),
+    ("破裂", "破防"),
+    ("物理DPS", "物理輸出"),
+    ("魔法DPS", "魔法輸出"),
+    ("PDPS", "物理輸出"),
+    ("MDPS", "魔法輸出"),
+    ("SCT 電池", "全隊 SCT 充能機"),
+    ("SCT電池", "全隊 SCT 充能機"),
+    ("單手劍", "單劍"),
+    ("神聖屬性", "光屬性"),
+    ("土屬性", "樹屬性"),
+    ("地球屬性", "樹屬性"),
+    ("雷電屬性", "雷屬性"),
+    ("黑暗屬性", "闇屬性"),
+    ("無屬性武器", "無屬性"),
+    ("非屬性", "無屬性"),
+    ("降臨祭", "英雄降臨祭"),
+    ("乙太獎勵", "乙太獎勵(AER)"),
+    ("實用程式", "輔助機能"),
+    ("令人驚嘆的、充實的套件", "極為完整強大的技能組"),
+    ("遊戲中最好的單位", "當前版本最強角色之一"),
+    ("最好的單位", "頂尖角色"),
+    ("單位", "角色"),
+    ("障礙", "護盾"),
+]
+
+
+def post_edit_zh(text: str) -> str:
+    if not text:
+        return ""
+    out = text
+    for src, dst in TERM_CORRECTIONS:
+        out = out.replace(src, dst)
+    out = out.replace("乙太獎勵(AER) (AER)", "乙太獎勵 (AER)")
+    out = out.replace("乙太獎勵(AER)(AER)", "乙太獎勵 (AER)")
+    return out.strip()
+
+
+SKILL_RULE_PATTERNS: list[tuple[str, str]] = [
+    (r"\bPhysical attack damage\b", "物理攻擊傷害"),
+    (r"\bPhysical damage\b", "物理傷害"),
+    (r"\bMagic attack damage\b", "魔法攻擊傷害"),
+    (r"\bMagic damage\b", "魔法傷害"),
+    (r"\bRegular attack damage\b", "普攻傷害"),
+    (r"\bSkill attack damage\b", "特技攻擊傷害"),
+    (r"\bSkill damage\b", "特技傷害"),
+    (r"\bSpecial damage\b", "超必殺技傷害"),
+    (r"\bdamage cap\b", "傷害上限"),
+    (r"\bCrit(?:ical)? rate\b", "爆擊率"),
+    (r"\bCrit(?:ical)? damage\b", "爆擊傷害"),
+    (r"\bPhysical damage taken\b", "受到物理傷害"),
+    (r"\bMagic damage taken\b", "受到魔法傷害"),
+    (r"\bDamage taken\b", "受到傷害"),
+    (r"\bDamage dealt\b", "造成傷害"),
+    (r"\bSword Equipped:", "裝備劍時："),
+    (r"\bAxe Equipped:", "裝備斧時："),
+    (r"\bSpear Equipped:", "裝備槍時："),
+    (r"\bHammer Equipped:", "裝備槌時："),
+    (r"\bBow Equipped:", "裝備弓時："),
+    (r"\bClaw Equipped:", "裝備爪時："),
+    (r"\bMachine Equipped:", "裝備機械時："),
+    (r"\bStaff Equipped:", "裝備杖時："),
+    (r"\bArmor Equipped:", "裝備鎧甲時："),
+    (r"\bClothes Equipped:", "裝備服裝時："),
+    (r"\bTwo Weapons Equipped:", "二刀流時："),
+    (r"\bWhen equipped with a (Sword|Axe|Spear|Hammer|Bow|Claw|Machine|Staff)\b", r"裝備\1時"),
+    (r"\bWhen only weapon equipped is one [^:]+:", "僅裝備單一把武器時："),
+    (r"\bWhen HP is full\b", "HP 全滿時"),
+    (r"\bWhen HP is max\b", "HP 全滿時"),
+    (r"\bWhen near death\b", "瀕死時"),
+    (r"\bFire attack damage\b", "火屬性攻擊傷害"),
+    (r"\bIce attack damage\b", "冰屬性攻擊傷害"),
+    (r"\bEarth attack damage\b", "樹屬性攻擊傷害"),
+    (r"\bThunder attack damage\b", "雷屬性攻擊傷害"),
+    (r"\bLight attack damage\b", "光屬性攻擊傷害"),
+    (r"\bDark attack damage\b", "闇屬性攻擊傷害"),
+    (r"\bNo-Attribute attack damage\b", "無屬性攻擊傷害"),
+    (r"\bAll attribute resistances\b", "全屬性抗性"),
+    (r"\bFire resistance\b", "火抗"),
+    (r"\bIce resistance\b", "冰抗"),
+    (r"\bEarth resistance\b", "樹抗"),
+    (r"\bThunder resistance\b", "雷抗"),
+    (r"\bLight resistance\b", "光抗"),
+    (r"\bDark resistance\b", "闇抗"),
+    (r"\bSCT recovery speed\b", "SCT 回復速度"),
+    (r"\bCast speed\b", "詠唱速度"),
+    (r"\bMove speed\b", "移動速度"),
+    (r"\bSkill stock\b", "特技庫存"),
+    (r"\bMax HP\b", "最大 HP"),
+    (r"\bMax MP\b", "最大 MP"),
+    (r"\bBreak\b", "破防值"),
+    (r"\bFaint\b", "暈眩值"),
+    (r"\bBoss\b", "頭目"),
+    (r"\bEnemies\b", "敵人"),
+    (r"\bEnemy\b", "敵人"),
+    (r"\bAllies\b", "全體我方"),
+    (r"\bAlly\b", "我方"),
+    (r"\bSelf\b", "自身"),
+    (r"\bAt start of battle,?\b", "戰鬥開始時，"),
+    (r"\bAt start of wave,?\b", "每波開始時，"),
+    (r"\bWhen defeating an enemy,?\b", "擊敗敵人時，"),
+    (r"\bChance to\b", "有機率"),
+    (r"\bHigh chance to\b", "高機率"),
+    (r"\bRecover\b", "回復"),
+    (r"\bRestore\b", "回復"),
+    (r"\bActivate to self:?", "對自身賦予"),
+    (r"\binstead\b", "（改為套用）"),
+    (r"\bPoison\b", "中毒"),
+    (r"\bBlind\b", "失明"),
+    (r"\bSilence\b", "沉默"),
+    (r"\bCurse\b", "詛咒"),
+    (r"\bStun\b", "麻痺"),
+    (r"\bIllness\b", "疾病"),
+    (r"\bResistance\b", "抗性"),
+    (r"\bCounter\b", "反擊"),
+    (r"\bRevive\b", "復活"),
+    (r"\bGuard\b", "防禦"),
+    (r"\bEvade\b", "迴避"),
+    (r"\bSteal\b", "偷竊"),
+    (r"\bPhysical\b", "物理"),
+    (r"\bMagic\b", "魔法"),
+    (r"\bHealing\b", "治療"),
+    (r"\bAttack\b", "攻擊"),
+    (r"\bDefense\b", "防禦"),
+    (r"\bDamage\b", "傷害"),
+    (r"\bEquipped\b", "裝備時"),
+    (r"\bEffect\b", "效果"),
+    (r"\bSpeed\b", "速度"),
+    (r"\bBoost\b", "強化"),
+]
+
+
+def rule_translate_skill(text: str, allow_partial: bool = False) -> str | None:
+    """針對常見標準數值/屬性增傷技能進行 0ms 本地直譯。"""
+    t = (text or "").strip()
+    if not t:
+        return ""
+    out = t
+    for pat, rep in SKILL_RULE_PATTERNS:
+        out = re.sub(pat, rep, out, flags=re.I)
+    if allow_partial:
+        return out
+    stripped = re.sub(r"\b(HP|MP|STR|DEF|INT|MND|SCT|SC|AP|Lv|AER)\b", "", out)
+    ascii_words = re.findall(r"[A-Za-z]{2,}", stripped)
+    if not ascii_words:
+        return out
+    return None
+
+
+class BatchTranslator:
+    """帶本地快取、429 熔斷與規則直譯的繁體中文翻譯器。"""
+
+    def __init__(self, cache_path: Path) -> None:
+        self.cache_path = cache_path
+        self.cache: dict[str, str] = load_json_file(cache_path, {})
+        self.lock = threading.Lock()
+        self.dirty = False
+        self.rate_limited = False
+
+    def get(self, text: str) -> str:
+        t = (text or "").strip()
+        if not t:
+            return ""
+        if re.fullmatch(r"[A-Za-z]{2,4}\s*[+-]\d+%?", t):
+            return t
+        if t in self.cache:
+            return self.cache[t]
+        return rule_translate_skill(t, allow_partial=True) or t
+
+    def translate_missing(self, texts: list[str], label: str = "") -> None:
+        if self.rate_limited:
+            print(f"  [熔斷降級] {label}：改用本地規則直譯", flush=True)
+            return
+
+        unique_needed: list[str] = []
+        seen: set[str] = set()
+        for raw in texts:
+            t = (raw or "").strip()
+            if not t or t in seen or t in self.cache:
+                continue
+            ruled = rule_translate_skill(t, allow_partial=False)
+            if ruled is not None:
+                self.cache[t] = ruled
+                self.dirty = True
+                continue
+            if re.fullmatch(r"[A-Za-z0-9\s+\-/%.,:()]+", t) and len(t) <= 14:
+                self.cache[t] = t
+                continue
+            seen.add(t)
+            unique_needed.append(t)
+
+        if not unique_needed:
+            self.save()
+            print(f"  [翻譯快取命中] {label}：0 筆待翻", flush=True)
+            return
+
+        batches: list[list[str]] = []
+        cur: list[str] = []
+        cur_chars = 0
+        for t in unique_needed:
+            safe_t = t[:700]
+            if cur and (cur_chars + len(safe_t) > 2200 or len(cur) >= 15):
+                batches.append(cur)
+                cur = []
+                cur_chars = 0
+            cur.append(safe_t)
+            cur_chars += len(safe_t) + 12
+        if cur:
+            batches.append(cur)
+
+        print(f"  [翻譯中] {label}：共 {len(unique_needed)} 筆（{len(batches)} 批，循序節流防 429）...", flush=True)
+
+        for b_idx, items in enumerate(batches):
+            if self.rate_limited:
+                break
+            payload_lines = [f"[[{idx}]] {txt.replace(chr(10), ' ')}" for idx, txt in enumerate(items)]
+            joined = "\n".join(payload_lines)
+            body = urllib.parse.urlencode({"client": "gtx", "sl": "en", "tl": "zh-TW", "dt": "t", "q": joined}).encode("utf-8")
+            try:
+                req = urllib.request.Request(
+                    "https://translate.googleapis.com/translate_a/single",
+                    data=body,
+                    headers={"User-Agent": USER_AGENT, "Content-Type": "application/x-www-form-urlencoded"},
+                )
+                with urllib.request.urlopen(req, timeout=8) as resp:
+                    parsed = json.loads(resp.read().decode("utf-8", errors="ignore"))
+                translated_full = "".join(seg[0] for seg in parsed[0] if seg and seg[0])
+                matches = list(re.finditer(r"\[\[\s*(\d+)\s*\]\]", translated_full))
+                if len(matches) == len(items):
+                    for i, m in enumerate(matches):
+                        idx = int(m.group(1))
+                        start = m.end()
+                        end = matches[i + 1].start() if i + 1 < len(matches) else len(translated_full)
+                        seg_zh = post_edit_zh(translated_full[start:end].strip())
+                        if 0 <= idx < len(items) and seg_zh:
+                            self.cache[items[idx]] = seg_zh
+                            self.dirty = True
+            except urllib.error.HTTPError as he:
+                if he.code == 429:
+                    self.rate_limited = True
+                    print(f"    [熔斷] 遭遇 429 限流，剩餘項目改用本地規則直譯（快取已保存 {len(self.cache)} 筆）", flush=True)
+                    break
+            except Exception:
+                pass
+            if (b_idx + 1) % 8 == 0:
+                self.save()
+            time.sleep(0.35)
+
+        self.save()
+        print(f"  [翻譯結束] {label}：目前快取共 {len(self.cache)} 筆", flush=True)
+
+    def save(self) -> None:
+        with self.lock:
+            if self.dirty:
+                atomic_write_json(self.cache_path, self.cache)
+                self.dirty = False
+
+
+# ================= 名稱對齊與資料標準化 =================
+
+def clean_name_key(name: str) -> str:
+    s = re.sub(r"\[Insight\]", "", name, flags=re.I)
+    s = s.replace("\n", " ")
+    s = re.sub(r"[^a-zA-Z0-9\s]", " ", s)
+    s = re.sub(r"\s+", " ", s).strip().lower()
+    return s
+
+
+def match_goldmine_unit(sheet_name: str, gm_units: list[dict[str, Any]]) -> dict[str, Any] | None:
+    is_insight = "[insight]" in sheet_name.lower()
+    base = re.sub(r"\[Insight\]", "", sheet_name, flags=re.I).replace("\n", " ").strip()
+    base_low = re.sub(r"\s+", " ", base).lower()
+    key_clean = clean_name_key(base)
+    before_comma = clean_name_key(base.split(",")[0])
+
+    # 1. 精確英文比對
+    for u in gm_units:
+        if u["name"].lower() == base_low:
+            return u
+    # 2. 清理標點比對
+    for u in gm_units:
+        if clean_name_key(u["name"]) == key_clean:
+            return u
+    # 3. 逗號前主稱（如 Telestio, God of Ruin -> Telestio）
+    if before_comma and len(before_comma) >= 3:
+        for u in gm_units:
+            if clean_name_key(u["name"]) == before_comma:
+                return u
+    # 4. 詞彙交集最高匹配（處理如 Genius Archer Phal / Phal、Prince Gorm / Gorm 等）
+    tokens = [w for w in key_clean.split() if len(w) >= 3 and w not in ("the", "god", "lord", "prefect", "insight")]
+    if tokens:
+        best_u = None
+        best_score = 0
+        for u in gm_units:
+            u_tokens = set(clean_name_key(u["name"]).split())
+            overlap = sum(1 for tk in tokens if tk in u_tokens)
+            # 檢查 charName 匹配 + shiftName 加分
+            if overlap > best_score and overlap >= max(1, len(tokens) - 1):
+                best_score = overlap
+                best_u = u
+            elif not is_insight and u.get("characterName") and clean_name_key(u["characterName"]) == key_clean:
+                return u
+        if best_u:
+            return best_u
+    return None
+
+
+def match_goldmine_ark(sheet_name: str, gm_arks: list[dict[str, Any]]) -> dict[str, Any] | None:
+    s_low = re.sub(r"\s+", " ", sheet_name.replace("\n", " ")).strip().lower()
+    s_clean = clean_name_key(sheet_name)
+    for a in gm_arks:
+        if a["name"].lower() == s_low or clean_name_key(a["name"]) == s_clean:
+            return a
+    for a in gm_arks:
+        ac = clean_name_key(a["name"])
+        if len(s_clean) >= 5 and (s_clean in ac or ac in s_clean):
+            return a
+    return None
+
+
+def infer_unit_zh(name: str, char_name: str, shift_name: str, unit_map: dict[str, str], is_insight: bool = False) -> str:
+    clean = re.sub(r"\[Insight\]", "", name, flags=re.I).replace("\n", " ").strip()
+    prefix = "【啟示】" if is_insight else ""
+    if clean in unit_map:
+        return prefix + unit_map[clean]
+    base_zh = unit_map.get(char_name, "")
+    if base_zh and shift_name:
+        return f"{prefix}{base_zh}（{shift_name}）"
+    if base_zh:
+        return prefix + base_zh
+    # 若沒有字典命中，查試算表逗號前主稱
+    short_key = clean.split(",")[0].strip()
+    if short_key in unit_map:
+        return f"{prefix}{unit_map[short_key]}（{clean}）"
+    return f"{prefix}{clean}"
+
+
+def translate_roles(raw_role_str: str, role_map: dict[str, str]) -> list[str]:
+    if not raw_role_str:
+        return []
+    tokens = [t.strip() for t in re.split(r"[\n,/]+", raw_role_str) if t.strip()]
+    out: list[str] = []
+    for tk in tokens:
+        if tk in role_map:
+            out.append(role_map[tk])
+        else:
+            # 比對關鍵片段
+            matched = False
+            for k, v in role_map.items():
+                if k.lower() == tk.lower():
+                    out.append(v)
+                    matched = True
+                    break
+            if not matched:
+                out.append(tk)
+    return list(dict.fromkeys(out))
+
+
+def infer_primary_attribute(unit: dict[str, Any]) -> str:
+    attacks = unit.get("attacks")
+    if not isinstance(attacks, dict):
+        return "neutral"
+    counts: dict[str, int] = {}
+    for slot in ("skill1", "skill2", "skill3", "special"):
+        atk = attacks.get(slot)
+        if isinstance(atk, dict):
+            attr = str(atk.get("attribute") or "neutral").lower()
+            if attr and attr != "weapon":
+                counts[attr] = counts.get(attr, 0) + 1
+    if not counts:
+        return "neutral"
+    non_neutral = {k: v for k, v in counts.items() if k != "neutral"}
+    target = non_neutral or counts
+    return max(target.items(), key=lambda kv: kv[1])[0]
+
+
+def normalize_skills(raw_skills: list[dict[str, Any]], glossary: dict[str, Any]) -> tuple[list[dict[str, Any]], dict[str, dict[str, Any]]]:
+    skill_map_zh = glossary.get("skills", {})
+    out: list[dict[str, Any]] = []
+    by_id: dict[str, dict[str, Any]] = {}
+    for sk in raw_skills:
+        sid = str(sk.get("_id") or "").strip()
+        if not sid:
+            continue
+        name = str(sk.get("name") or "").strip()
+        sk_types = sk.get("type") if isinstance(sk.get("type"), list) else []
+        desc = pick_effect_desc(sk.get("effect"))
+        entry = {
+            "id": sid,
+            "name": name,
+            "nameZh": skill_map_zh.get(name, ""),
+            "icon": cdn_url(sk.get("icon")),
+            "types": [str(t) for t in sk_types],
+            "sc": to_int(sk.get("sc")),
+            "ap": to_int(sk.get("ap")),
+            "desc": desc,
+            "descZh": "",
+        }
+        out.append(entry)
+        by_id[sid] = entry
+    return out, by_id
+
+
+def normalize_goldmine_units(raw_units: list[dict[str, Any]], glossary: dict[str, Any]) -> list[dict[str, Any]]:
+    unit_map_zh = glossary.get("units", {})
+    attr_zh_map = glossary.get("attributes", {})
+    type_zh_map = glossary.get("unit_types", {})
+    rel_zh_map = glossary.get("release_types", {})
+    equip_zh_map = glossary.get("equip_types", {})
+
+    out: list[dict[str, Any]] = []
+    for u in raw_units:
+        uid = str(u.get("_id") or "").strip()
+        if not uid:
+            continue
+        name = str(u.get("name") or "").strip()
+        char_name = str(u.get("characterName") or name).strip()
+        shift_name = str(u.get("shiftName") or "").strip()
+        utype = str(u.get("type") or "").lower()
+        rel_type = str(u.get("releaseType") or "")
+        primary_attr = infer_primary_attribute(u)
+
+        stats_obj = u.get("stats") if isinstance(u.get("stats"), dict) else {}
+        max_stats = stats_obj.get("max") if isinstance(stats_obj.get("max"), dict) else {}
+        board = u.get("abilityBoard") if isinstance(u.get("abilityBoard"), dict) else {}
+        board_stats = board.get("stats") if isinstance(board.get("stats"), dict) else {}
+
+        merged_stats = {
+            k: to_int(max_stats.get(k)) + to_int(board_stats.get(k))
+            for k in ("hp", "mp", "str", "def", "int", "mnd")
+        }
+
+        attr_res = u.get("attributeResist") if isinstance(u.get("attributeResist"), dict) else {}
+        board_res = board.get("attributeResists") if isinstance(board.get("attributeResists"), dict) else {}
+        merged_res = {
+            k: to_int(attr_res.get(k)) + to_int(board_res.get(k))
+            for k in ("fire", "ice", "earth", "thunder", "light", "dark")
+        }
+
+        traits_raw = u.get("traits") if isinstance(u.get("traits"), dict) else {}
+        traits: list[dict[str, str]] = []
+        for tkey in ("trait1", "trait2"):
+            t = traits_raw.get(tkey)
+            if isinstance(t, dict) and t.get("name"):
+                effects = t.get("effects") if isinstance(t.get("effects"), dict) else {}
+                eff0 = effects.get("0") or (next(iter(effects.values())) if effects else {})
+                traits.append({
+                    "name": str(t.get("name") or ""),
+                    "desc": pick_effect_desc(eff0),
+                    "descZh": "",
+                })
+
+        attacks_raw = u.get("attacks") if isinstance(u.get("attacks"), dict) else {}
+        attacks: list[dict[str, Any]] = []
+        for slot in ("skill1", "skill2", "skill3", "special"):
+            atk = attacks_raw.get(slot)
+            if isinstance(atk, dict) and atk.get("name"):
+                eff_list = atk.get("effects") if isinstance(atk.get("effects"), list) else []
+                eff_desc = pick_effect_desc(eff_list[0]) if eff_list else ""
+                atk_attr = str(atk.get("attribute") or "neutral").lower()
+                attacks.append({
+                    "slot": slot,
+                    "name": str(atk.get("name") or ""),
+                    "attr": atk_attr,
+                    "attrZh": attr_zh_map.get(atk_attr, atk_attr),
+                    "sct": atk.get("sct") or 0,
+                    "stock": atk.get("stock") or 0,
+                    "hitCount": atk.get("hitCount") or "",
+                    "scaling": str(atk.get("scaling") or ""),
+                    "desc": eff_desc,
+                    "descZh": "",
+                })
+
+        board_skills = [str(s) for s in (board.get("skills") or []) if s is not None]
+        insight_raw = u.get("insightSkills")
+        insight_skills: list[str] = []
+        if isinstance(insight_raw, list):
+            for item in insight_raw:
+                if isinstance(item, dict) and item.get("id"):
+                    insight_skills.append(str(item["id"]))
+                elif item is not None:
+                    insight_skills.append(str(item))
+
+        equippables = [str(eq) for eq in (u.get("equippables") or [])]
+
+        out.append({
+            "id": uid,
+            "name": name,
+            "characterName": char_name,
+            "shiftName": shift_name,
+            "nameZh": infer_unit_zh(name, char_name, shift_name, unit_map_zh),
+            "icon": cdn_url(u.get("icon")),
+            "type": utype,
+            "typeZh": type_zh_map.get(utype, utype or "未知"),
+            "attr": primary_attr,
+            "attrZh": attr_zh_map.get(primary_attr, primary_attr),
+            "equippables": equippables,
+            "equippablesZh": [equip_zh_map.get(eq, eq) for eq in equippables],
+            "baseSC": to_int(u.get("baseSC"), 20),
+            "releaseDate": str(u.get("releaseDate") or ""),
+            "releaseType": rel_type,
+            "releaseTypeZh": rel_zh_map.get(rel_type, rel_type),
+            "stats": merged_stats,
+            "attrResists": merged_res,
+            "traits": traits,
+            "attacks": attacks,
+            "boardSkillIds": board_skills,
+            "insightSkillIds": insight_skills,
+        })
+    return out
+
+
+def normalize_goldmine_arks(raw_arks: list[dict[str, Any]], glossary: dict[str, Any]) -> list[dict[str, Any]]:
+    ark_map_zh = glossary.get("arks", {})
+    rel_zh_map = glossary.get("release_types", {})
+    out: list[dict[str, Any]] = []
+
+    for a in raw_arks:
+        aid = str(a.get("_id") or "").strip()
+        if not aid:
+            continue
+        name = str(a.get("name") or "").strip()
+        rarity = str(a.get("rarity") or "").upper()
+        rel_type = str(a.get("releaseType") or "")
+
+        eff_dict = a.get("effect") if isinstance(a.get("effect"), dict) else {}
+        max_lvl_key = None
+        if eff_dict:
+            numeric_keys = [k for k in eff_dict.keys() if str(k).isdigit()]
+            max_lvl_key = max(numeric_keys, key=lambda k: int(k)) if numeric_keys else list(eff_dict.keys())[-1]
+        ark_trait_desc = pick_effect_desc(eff_dict.get(max_lvl_key)) if max_lvl_key else ""
+
+        learnable: list[dict[str, Any]] = []
+        for ls in (a.get("learnableSkills") or []):
+            if isinstance(ls, dict) and ls.get("id") is not None:
+                learnable.append({
+                    "id": str(ls["id"]),
+                    "level": to_int(ls.get("level"), 1),
+                    "apRate": to_int(ls.get("apRate"), 1),
+                })
+
+        aer = a.get("aer") if isinstance(a.get("aer"), dict) else {}
+        aer_info = None
+        if aer and aer.get("id") is not None:
+            aer_info = {
+                "type": str(aer.get("type") or ""),
+                "id": str(aer.get("id")),
+                "amount": to_int(aer.get("amount"), 1),
+            }
+
+        ark_skill = a.get("arkSkill") if isinstance(a.get("arkSkill"), dict) else None
+        ark_skill_info = None
+        if ark_skill and ark_skill.get("name"):
+            effs = ark_skill.get("effects") if isinstance(ark_skill.get("effects"), dict) else {}
+            last_eff = list(effs.values())[-1] if effs else {}
+            ark_skill_info = {
+                "name": str(ark_skill.get("name")),
+                "desc": pick_effect_desc(last_eff),
+                "descZh": "",
+            }
+
+        out.append({
+            "id": aid,
+            "name": name,
+            "nameZh": ark_map_zh.get(name, ""),
+            "icon": cdn_url(a.get("icon")),
+            "rarity": rarity,
+            "releaseDate": str(a.get("releaseDate") or ""),
+            "releaseType": rel_type,
+            "releaseTypeZh": rel_zh_map.get(rel_type, rel_type),
+            "traitDesc": ark_trait_desc,
+            "traitDescZh": "",
+            "learnableSkills": learnable,
+            "aer": aer_info,
+            "arkSkill": ark_skill_info,
+        })
+    return out
+
+
+def normalize_equips(raw_equips: list[dict[str, Any]], glossary: dict[str, Any]) -> list[dict[str, Any]]:
+    equip_zh_map = glossary.get("equip_types", {})
+    attr_zh_map = glossary.get("attributes", {})
+    out: list[dict[str, Any]] = []
+
+    for eq in raw_equips:
+        eid = str(eq.get("_id") or "").strip()
+        if not eid:
+            continue
+        etype = str(eq.get("type") or "").lower()
+        attr = str(eq.get("attribute") or "neutral").lower()
+        stats = eq.get("stats") if isinstance(eq.get("stats"), dict) else {}
+        max_lvl = stats.get("maxLevel") if isinstance(stats.get("maxLevel"), dict) else {}
+        if not max_lvl:
+            max_lvl = stats.get("base") if isinstance(stats.get("base"), dict) else {}
+
+        eff_desc = ""
+        effects = eq.get("effect") or eq.get("effects")
+        if isinstance(effects, dict):
+            eff_desc = pick_effect_desc(effects)
+            if not eff_desc and effects:
+                eff_desc = pick_effect_desc(next(iter(effects.values())))
+        elif isinstance(effects, list) and effects:
+            eff_desc = pick_effect_desc(effects[0])
+
+        out.append({
+            "id": eid,
+            "name": str(eq.get("name") or "").strip(),
+            "icon": cdn_url(eq.get("icon")),
+            "rarity": normalize_rarity_label(eq.get("rarity")),
+            "rarityRank": rarity_rank(eq.get("rarity")),
+            "type": etype,
+            "typeZh": equip_zh_map.get(etype, etype),
+            "attr": attr,
+            "attrZh": attr_zh_map.get(attr, attr),
+            "stats": {k: to_int(max_lvl.get(k)) for k in ("hp", "mp", "str", "def", "int", "mnd")},
+            "desc": eff_desc,
+            "descZh": "",
+        })
+    out.sort(key=lambda x: (-x["rarityRank"], x["name"]))
+    return out
+
+
+def normalize_materials(raw_items: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    out: list[dict[str, Any]] = []
+    for it in raw_items:
+        iid = str(it.get("_id") or "").strip()
+        if not iid:
+            continue
+        cat = str(it.get("category") or "")
+        itype = str(it.get("type") or "")
+        if cat != "Material" and "Crystal" not in itype and "Enhance" not in itype:
+            continue
+        loc = it.get("location")
+        loc_text = ""
+        if isinstance(loc, str):
+            loc_text = clean_desc(loc)
+        elif isinstance(loc, list):
+            loc_text = " / ".join(clean_desc(str(x)) for x in loc if x)
+        elif isinstance(loc, dict):
+            loc_text = clean_desc(loc.get("description") or "")
+
+        out.append({
+            "id": iid,
+            "name": str(it.get("name") or "").strip(),
+            "icon": cdn_url(it.get("icon")),
+            "rarity": normalize_rarity_label(it.get("rarity")),
+            "rarityRank": rarity_rank(it.get("rarity")),
+            "type": itype or "Material",
+            "desc": pick_effect_desc(it.get("effect")),
+            "descZh": "",
+            "location": loc_text,
+        })
+    out.sort(key=lambda x: (-x["rarityRank"], x["type"], x["name"]))
+    return out
+
+
+def tier_badge_from_score(score: float | None) -> str:
+    if score is None:
+        return "待評定"
+    if score >= 9.7:
+        return "T0 幻神"
+    if score >= 9.2:
+        return "T1 強權"
+    if score >= 8.5:
+        return "T2 實用"
+    if score > 0:
+        return "T3 過渡/特化"
+    return "待評定"
+
+
+def merge_unit_tiers(
+    sheet_rows: list[list[str]],
+    gm_units: list[dict[str, Any]],
+    glossary: dict[str, Any],
+) -> list[dict[str, Any]]:
+    role_map = glossary.get("roles", {})
+    unit_map_zh = glossary.get("units", {})
+    rel_zh_map = glossary.get("release_types", {})
+
+    merged: list[dict[str, Any]] = []
+    matched_gm_ids: set[str] = set()
+
+    for idx, r in enumerate(sheet_rows[1:]):
+        if len(r) < 2:
+            continue
+        raw_name = (r[1] or "").strip()
+        if not raw_name or raw_name.lower() == "unit":
+            continue
+
+        is_insight = "[insight]" in raw_name.lower()
+        clean_sheet_name = raw_name.replace("\n", " ").strip()
+        pve = to_score(r[3] if len(r) > 3 else "")
+        pve_roles_raw = r[4] if len(r) > 4 else ""
+        arena = to_score(r[5] if len(r) > 5 else "")
+        arena_roles_raw = r[6] if len(r) > 6 else ""
+        gvg_atk = to_score(r[7] if len(r) > 7 else "")
+        gvg_def = to_score(r[8] if len(r) > 8 else "")
+        gvg_roles_raw = r[9] if len(r) > 9 else ""
+        avail = (r[10] if len(r) > 10 else "").strip()
+        summary_en = (r[13] if len(r) > 13 else "").strip() or (r[12] if len(r) > 12 else "").strip()
+        rel_date = (r[16] if len(r) > 16 else "").strip()
+
+        gm = match_goldmine_unit(raw_name, gm_units)
+        if gm:
+            matched_gm_ids.add(gm["id"])
+            entry = dict(gm)
+            # 若為啟示版本，建立獨立 id 並保留本體數值＋星盤＋啟示技
+            entry["id"] = f"{gm['id']}_insight" if is_insight else gm["id"]
+            entry["sheetName"] = clean_sheet_name
+            entry["isInsight"] = is_insight
+            if is_insight:
+                entry["nameZh"] = infer_unit_zh(clean_sheet_name, gm["characterName"], gm["shiftName"], unit_map_zh, is_insight=True)
+                # 啟示版合入 insightSkills 作為星盤免費技
+                entry["boardSkillIds"] = list(dict.fromkeys(gm["boardSkillIds"] + gm.get("insightSkillIds", [])))
+        else:
+            entry = {
+                "id": f"sheet_{idx}_{clean_name_key(clean_sheet_name).replace(' ', '_')}",
+                "name": clean_sheet_name,
+                "characterName": clean_sheet_name,
+                "shiftName": "",
+                "nameZh": infer_unit_zh(clean_sheet_name, clean_sheet_name, "", unit_map_zh, is_insight=is_insight),
+                "sheetName": clean_sheet_name,
+                "isInsight": is_insight,
+                "icon": "",
+                "type": "",
+                "typeZh": "未分類",
+                "attr": "neutral",
+                "attrZh": "無",
+                "equippables": [],
+                "equippablesZh": [],
+                "baseSC": 20,
+                "releaseDate": rel_date,
+                "releaseType": avail,
+                "releaseTypeZh": rel_zh_map.get(avail, avail),
+                "stats": {"hp": 0, "mp": 0, "str": 0, "def": 0, "int": 0, "mnd": 0},
+                "attrResists": {},
+                "traits": [],
+                "attacks": [],
+                "boardSkillIds": [],
+                "insightSkillIds": [],
+            }
+
+        pve_roles_zh = translate_roles(pve_roles_raw, role_map)
+        arena_roles_zh = translate_roles(arena_roles_raw, role_map)
+        gvg_roles_zh = translate_roles(gvg_roles_raw, role_map)
+
+        entry["scores"] = {
+            "pve": pve,
+            "arena": arena,
+            "gvgAtk": gvg_atk,
+            "gvgDef": gvg_def,
+        }
+        entry["tierLabel"] = tier_badge_from_score(pve)
+        entry["rolesZh"] = pve_roles_zh or arena_roles_zh or gvg_roles_zh
+        entry["arenaRolesZh"] = arena_roles_zh
+        entry["gvgRolesZh"] = gvg_roles_zh
+        entry["availabilityZh"] = rel_zh_map.get(avail, entry.get("releaseTypeZh") or avail)
+        entry["summaryEn"] = summary_en
+        entry["summaryZh"] = ""
+        merged.append(entry)
+
+    # 將試算表尚未收錄的 Goldmine 角色（通常是魔物或極新角）補在後面
+    for gm in gm_units:
+        if gm["id"] not in matched_gm_ids:
+            entry = dict(gm)
+            entry["sheetName"] = gm["name"]
+            entry["isInsight"] = False
+            entry["scores"] = {"pve": None, "arena": None, "gvgAtk": None, "gvgDef": None}
+            entry["tierLabel"] = "未列榜"
+            entry["rolesZh"] = [gm.get("typeZh", "")]
+            entry["arenaRolesZh"] = []
+            entry["gvgRolesZh"] = []
+            entry["availabilityZh"] = gm.get("releaseTypeZh", "")
+            entry["summaryEn"] = ""
+            entry["summaryZh"] = ""
+            merged.append(entry)
+
+    # 預設按 PvE 評分降序排列，其次為 GVG 與發布日
+    merged.sort(
+        key=lambda u: (
+            -(u["scores"]["pve"] if u["scores"]["pve"] is not None else -1.0),
+            -(u["scores"]["gvgAtk"] if u["scores"]["gvgAtk"] is not None else -1.0),
+            u.get("releaseDate") or "",
+        )
+    )
+    return merged
+
+
+def merge_ark_tiers(
+    sheet_rows: list[list[str]],
+    gm_arks: list[dict[str, Any]],
+    glossary: dict[str, Any],
+) -> list[dict[str, Any]]:
+    rel_zh_map = glossary.get("release_types", {})
+    merged: list[dict[str, Any]] = []
+    matched_ids: set[str] = set()
+
+    for idx, r in enumerate(sheet_rows[1:]):
+        if len(r) < 3:
+            continue
+        raw_name = (r[2] or "").strip()
+        if not raw_name or raw_name.lower() == "ark name":
+            continue
+
+        trait_sc = to_score(r[3] if len(r) > 3 else "")
+        learn_sc = to_score(r[4] if len(r) > 4 else "")
+        aer_sc = to_score(r[5] if len(r) > 5 else "")
+        pvp_sc = to_score(r[6] if len(r) > 6 else "")
+        ark_skill_sc = to_score(r[7] if len(r) > 7 else "")
+        avail = (r[8] if len(r) > 8 else "").strip()
+        summary_en = (r[9] if len(r) > 9 else "").strip()
+
+        gm = match_goldmine_ark(raw_name, gm_arks)
+        if gm:
+            matched_ids.add(gm["id"])
+            entry = dict(gm)
+        else:
+            entry = {
+                "id": f"sheet_ark_{idx}",
+                "name": raw_name,
+                "nameZh": glossary.get("arks", {}).get(raw_name, ""),
+                "icon": "",
+                "rarity": (r[1] or "").strip().upper() or "SSR",
+                "releaseDate": "",
+                "releaseType": avail,
+                "releaseTypeZh": rel_zh_map.get(avail, avail),
+                "traitDesc": "",
+                "traitDescZh": "",
+                "learnableSkills": [],
+                "aer": None,
+                "arkSkill": None,
+            }
+
+        vals = [v for v in (trait_sc, learn_sc, aer_sc, pvp_sc, ark_skill_sc) if v is not None]
+        best_sc = max(vals) if vals else None
+
+        entry["scores"] = {
+            "trait": trait_sc,
+            "learnables": learn_sc,
+            "aer": aer_sc,
+            "pvp": pvp_sc,
+            "arkSkill": ark_skill_sc,
+            "best": best_sc,
+        }
+        entry["availabilityZh"] = rel_zh_map.get(avail, avail) or entry.get("releaseTypeZh", "")
+        entry["summaryEn"] = summary_en
+        entry["summaryZh"] = ""
+        merged.append(entry)
+
+    for gm in gm_arks:
+        if gm["id"] not in matched_ids:
+            entry = dict(gm)
+            entry["scores"] = {"trait": None, "learnables": None, "aer": None, "pvp": None, "arkSkill": None, "best": None}
+            entry["availabilityZh"] = gm.get("releaseTypeZh", "")
+            entry["summaryEn"] = ""
+            entry["summaryZh"] = ""
+            merged.append(entry)
+
+    merged.sort(key=lambda a: (-(a["scores"]["best"] if a["scores"]["best"] is not None else -1.0), -rarity_rank(a.get("rarity"))))
+    return merged
+
+
+def build_skill_sources_index(arks: list[dict[str, Any]]) -> dict[str, list[dict[str, str]]]:
+    idx: dict[str, list[dict[str, str]]] = {}
+    for a in arks:
+        for ls in a.get("learnableSkills") or []:
+            sid = ls["id"]
+            idx.setdefault(sid, []).append({
+                "id": a["id"],
+                "name": a.get("nameZh") or a["name"],
+                "rarity": a.get("rarity", ""),
+            })
+    return idx
+
+
+def generate_unit_build_guide(
+    unit: dict[str, Any],
+    skill_by_id: dict[str, dict[str, Any]],
+    skill_sources: dict[str, list[dict[str, str]]],
+) -> dict[str, Any]:
+    """依角色定位、星盤自帶技能、可裝備武器與屬性，自動產生繁中實戰配裝建議。"""
+    board_ids = set(unit.get("boardSkillIds") or [])
+    board_names = {skill_by_id[sid]["name"] for sid in board_ids if sid in skill_by_id}
+    traits_text = " ".join((t.get("name", "") + " " + t.get("desc", "")) for t in unit.get("traits", [])).lower()
+
+    roles = unit.get("rolesZh") or []
+    is_mage = any("法師" in r or "魔法" in r for r in roles) or unit.get("type") == "sorcerer"
+    is_healer = any("補師" in r or "輔助" in r for r in roles)
+    is_tank = any("坦克" in r for r in roles)
+    is_pdps = any("物理" in r or "鬥士" in r or "破防" in r for r in roles) or not (is_mage or is_healer or is_tank)
+
+    # 判定是否已內建二刀流
+    has_dw = "Dual Wield" in board_names or "dual wield" in traits_text
+    # 檢查是否主打單手武器（看個性/星盤或評語是否寫 single wield）
+    summary_low = (unit.get("summaryEn") or "").lower()
+    prefers_single = "single wield" in summary_low or "one weapon" in traits_text
+
+    # 挑出星盤中特別有價值的免費核心技能（取有中文名且 SC >= 4 的關鍵技）
+    highlight_board: list[str] = []
+    for sid in unit.get("boardSkillIds") or []:
+        sk = skill_by_id.get(sid)
+        if not sk:
+            continue
+        if sk.get("nameZh") or sk.get("sc", 0) >= 8:
+            label = sk["nameZh"] or sk["name"]
+            if label not in highlight_board:
+                highlight_board.append(label)
+        if len(highlight_board) >= 6:
+            break
+
+    # 按優先名稱清單反查 skill_id 與來源聖物
+    skill_name_to_id = {sk["name"]: sk["id"] for sk in skill_by_id.values()}
+
+    def make_rec(en_name: str, reason: str) -> dict[str, Any] | None:
+        sid = skill_name_to_id.get(en_name)
+        if not sid or sid in board_ids:
+            return None
+        sk = skill_by_id[sid]
+        srcs = skill_sources.get(sid, [])[:2]
+        src_text = " / ".join(f"{s['name']}({s['rarity']})" for s in srcs) if srcs else "特定聖物／活動"
+        return {
+            "name": sk.get("nameZh") or sk["name"],
+            "enName": sk["name"],
+            "sc": sk.get("sc", 0),
+            "reason": reason,
+            "source": src_text,
+        }
+
+    recommended_skills: list[dict[str, Any]] = []
+    candidate_list: list[tuple[str, str]] = []
+
+    if is_pdps:
+        if not has_dw and not prefers_single:
+            candidate_list.append(("Dual Wield", "物理爆發核心（雙武器大幅提高 Hit 數與上限）"))
+        equips = unit.get("equippables") or []
+        weapon_boost_map = {
+            "sword": [("Sword High Boost", "劍主手高階增傷"), ("Sword Mega Boost", "劍超階增傷與上限")],
+            "axe": [("Axe High Boost", "斧高階增傷")],
+            "spear": [("Spear High Boost", "槍高階增傷")],
+            "hammer": [("Hammer High Boost", "槌高階增傷")],
+            "bow": [("Bow High Boost", "弓高階增傷")],
+            "claw": [("Claw High Boost", "爪高階增傷")],
+            "machine": [("Machine High Boost", "機械高階增傷")],
+        }
+        for w in equips:
+            if w in weapon_boost_map:
+                candidate_list.extend(weapon_boost_map[w])
+        candidate_list.extend([
+            ("Sharp Eyes", "特技傷害大幅提升"),
+            ("Pose of Honor", "擊殺回氣，刷關連發核心"),
+            ("Pirate Feast", "過波回滿所有特技（打多波圖神技）"),
+            ("Goddess Kiss", "普攻有機率吸回 MP（配合蜂蜜靈藥）"),
+            ("Fast Brave", "開場自動物攻 +20%"),
+            ("Fast Critical", "開場自動爆擊率提升"),
+            ("Advanced Aim: Vitals", "爆擊傷害倍率與上限補強"),
+            ("Pride", "滿血狀態常駐增傷"),
+        ])
+
+    if is_mage:
+        candidate_list.extend([
+            ("High Level Magic Chant", "縮短魔法詠唱時間核心"),
+            ("Radmoon Stone", "無詠唱時間大幅推進"),
+            ("Magic Up MAX", "大幅提高 INT 魔攻面板"),
+            ("Fast Metis", "開場自動提升 INT"),
+            ("Auto Aura", "常駐提升 INT"),
+            ("Pose of Honor", "擊殺回 MP／特技循環"),
+            ("Goddess Kiss", "普攻回藍續戰"),
+        ])
+
+    if is_healer or is_tank:
+        candidate_list.extend([
+            ("Auto Haste", "全場加速，縮短特技與詠唱節奏"),
+            ("HP Up MAX", "核心生存血量撐高"),
+            ("Awaken", "瀕死緊急大回血＋防禦強化"),
+            ("Decoy", "鎖血復活防翻車保險"),
+            ("God Heal", "單體強效救場補血魔法"),
+            ("Glass Record", "全體回復並補充特技 SCT"),
+        ])
+
+    for en_name, reason in candidate_list:
+        rec = make_rec(en_name, reason)
+        if rec and len(recommended_skills) < 7:
+            recommended_skills.append(rec)
+
+    equip_tips: list[str] = []
+    if is_pdps:
+        if prefers_single:
+            equip_tips.append("單武器流派：選單一把對應屬性高白字武器，飾品撐物理傷害上限或屬性增傷。")
+        elif has_dw or any(r["enName"] == "Dual Wield" for r in recommended_skills):
+            equip_tips.append("二刀流：主手配本屬性神武；若關卡抗性高可搭大聖堂乙太獎勵「無屬性槍（三皇之戒/無屬槍系列）」無視抗性。")
+        equip_tips.append(f"可裝備類型：{'、'.join(unit.get('equippablesZh') or ['依星盤'])}")
+    elif is_mage:
+        equip_tips.append("法師流派：優先裝備高 INT 雙杖（二刀流撐魔攻）或帶「魔法詠唱縮短」之杖與飾品。")
+    else:
+        equip_tips.append("輔助/坦克流派：優先堆疊生存、異常抗性、減傷與 SCT 回復速度裝備。")
+
+    return {
+        "highlightBoardSkills": highlight_board,
+        "recommendedSkills": recommended_skills,
+        "equipTips": equip_tips,
+    }
+
+
+def fetch_baha_posts(url: str, category_label: str, limit: int = 16) -> list[dict[str, Any]]:
+    raw_html = fetch_text(url, timeout=12)
+    rows = re.findall(r'<tr class="b-list__row[^"]*">(.*?)</tr>', raw_html, re.S)
+    posts: list[dict[str, Any]] = []
+    seen_links: set[str] = set()
+
+    for row in rows:
+        is_sticky = "置頂" in row or "b-list__row--sticky" in row
+        sub_m = re.search(r'<p class="b-list__summary__sort"><a[^>]*>(.*?)</a></p>', row, re.S)
+        sub_tag = html.unescape(re.sub(r"<[^>]+>", "", sub_m.group(1)).strip()) if sub_m else category_label
+        gp_m = re.search(r'<span class="b-list__summary__gp[^"]*">([^<]+)</span>', row)
+        gp = gp_m.group(1).strip() if gp_m else "0"
+
+        href_m = re.search(r'href="(C\.php\?[^"]+)"', row)
+        t_m = re.search(r'class="b-list__main__title"[^>]*>(.*?)</(?:p|a)>', row, re.S)
+        if not href_m or not t_m:
+            continue
+        href = href_m.group(1)
+        title = html.unescape(re.sub(r"<[^>]+>", "", t_m.group(1))).strip()
+        if not title or "刪除" in title:
+            continue
+
+        full_url = href if href.startswith("http") else f"https://forum.gamer.com.tw/{href}"
+        base_key = full_url.split("&tnum=")[0]
+        if base_key in seen_links:
+            continue
+        seen_links.add(base_key)
+
+        time_m = re.search(r'<p class="b-list__time__edittime"><a[^>]*>(.*?)</a></p>', row, re.S)
+        edittime = html.unescape(time_m.group(1).strip()) if time_m else ""
+
+        posts.append({
+            "title": title,
+            "tag": sub_tag,
+            "gp": gp,
+            "sticky": is_sticky,
+            "updatedAt": edittime,
+            "url": full_url,
+            "source": "巴哈姆特哈啦區",
+        })
+        if len(posts) >= limit:
+            break
+    return posts
+
+
+def parse_reroll_guide(rows: list[list[str]]) -> list[dict[str, str]]:
+    items: list[dict[str, str]] = []
+    for r in rows:
+        non_empty = [c.strip() for c in r if c.strip()]
+        if not non_empty:
+            continue
+        title = non_empty[0]
+        body = " — ".join(non_empty[1:]) if len(non_empty) > 1 else ""
+        if title or body:
+            items.append({"title": title, "body": body})
+    return items
+
+
+def build_curated_guides() -> dict[str, Any]:
+    return {
+        "starterChecklist": [
+            {
+                "title": "開局核心觀念：SSR/UR 聖物優先度高於一般常駐角色",
+                "summary": "角色隨卡池更新快，但關鍵 R/SR/SSR 聖物能讓全隊學到「二刀流」「海盜饗宴」「女神之吻」「榮耀之姿」等核心被動，決定隊伍上限。",
+                "tags": ["開局", "聖物優先"],
+            },
+            {
+                "title": "新手必抽／必練常駐聖物推薦",
+                "summary": "SSR【沙蟲 (Sandwyrm)】學二刀流；SSR【大聖堂卡爾迪納】乙太獎勵無屬槍無視抗性；SSR【海盜船雷格尼斯】學海盜饗宴（過波回滿特技）；SSR【飛空艇隆瓦利翁】學榮耀之姿。",
+                "tags": ["SSR聖物", "必學神技"],
+            },
+            {
+                "title": "SC 技能點數與星盤雙軌機制",
+                "summary": "角色自身星盤點出的技能「不消耗 SC」，從聖物額外學會的技能才消耗 SC；配裝時應先看星盤已有技，再以聖物補齊缺口。",
+                "tags": ["SC配裝", "星盤機制"],
+            },
+        ],
+        "farmingSpots": [
+            {
+                "stage": "活動特訓／界限突破關卡（活動期優先）",
+                "target": "各色大晶石、神晶石與覺醒素材",
+                "tip": "活動育成關卡掉落率遠高於主線，平時掛機建議攜帶掉落加成／偷竊角色提高收益。",
+            },
+            {
+                "stage": "每日免費能力晶石之戰 / 黃金之城",
+                "target": "基礎晶石、大量澤爾幣 (Zell)",
+                "tip": "角色升 100→120 級極缺金幣與晶石，每日限次關卡務必清完。",
+            },
+            {
+                "stage": "聖物乙太 (AER) 100% 掛機速刷",
+                "target": "聖物乙太獎勵裝備",
+                "tip": "選第 1 部最快的 1 Wave 主線關卡開自動連刷，兼刷紅藍魂與乙太進度。",
+            },
+        ],
+    }
+
+
+def main() -> int:
+    glossary = load_json_file(GLOSSARY_PATH, {})
+    translator = BatchTranslator(ZH_CACHE_PATH)
+
+    status_log: dict[str, Any] = {
+        "syncedAt": datetime.now(timezone.utc).astimezone().isoformat(timespec="seconds"),
+        "sources": {},
+        "counts": {},
+    }
+
+    print("[1/5] 正在抓取 Goldmine 基礎圖鑑資料...", flush=True)
+    units_pkg = fetch_json(GOLDMINE_API + "game/card/units")["data"]
+    arks_pkg = fetch_json(GOLDMINE_API + "game/card/arks")["data"]
+    skills_pkg = fetch_json(GOLDMINE_API + "game/card/skills")["data"]
+    equips_pkg = fetch_json(GOLDMINE_API + "game/card/equips")["data"]
+    items_pkg = fetch_json(GOLDMINE_API + "game/card/items")["data"]
+
+    skills_norm, skill_by_id = normalize_skills(skills_pkg.get("skills", []), glossary)
+    gm_units = normalize_goldmine_units(units_pkg.get("units", []), glossary)
+    gm_arks = normalize_goldmine_arks(arks_pkg.get("arks", []), glossary)
+    equips_norm = normalize_equips(equips_pkg.get("equips", []), glossary)
+    materials_norm = normalize_materials(items_pkg.get("items", []))
+    status_log["sources"]["goldmine"] = "ok"
+
+    print("[2/5] 正在抓取 Google 試算表權威強度榜（角色／聖物／首抽指引）...", flush=True)
+    sheet_ok = True
+    try:
+        u_rows = fetch_sheet_csv(SHEET_UNIT_TIER_GID)
+        a_rows = fetch_sheet_csv(SHEET_ARK_TIER_GID)
+        r_rows = fetch_sheet_csv(SHEET_REROLL_GID)
+
+        units_merged = merge_unit_tiers(u_rows, gm_units, glossary)
+        arks_merged = merge_ark_tiers(a_rows, gm_arks, glossary)
+        reroll_raw = parse_reroll_guide(r_rows)
+        status_log["sources"]["tierSheet"] = "ok"
+        print(f"  [OK] 試算表合併完成：角色 {len(units_merged)} 筆 / 聖物 {len(arks_merged)} 筆 / 首抽條目 {len(reroll_raw)} 筆")
+    except Exception as exc:
+        sheet_ok = False
+        status_log["sources"]["tierSheet"] = f"error: {exc}"
+        print(f"  [WARN] 試算表抓取失敗，使用本地降級資料：{exc}", file=sys.stderr)
+        units_merged = merge_unit_tiers([], gm_units, glossary)
+        arks_merged = merge_ark_tiers([], gm_arks, glossary)
+        reroll_raw = []
+
+    print("[3/5] 正在執行三層繁體中文翻譯管線（帶本地快取）...", flush=True)
+    # 收集需翻譯文本（優先確保玩家會看到的短評、特性、特技、核心技能、乙太裝備全面繁中化）
+    active_skill_ids: set[str] = set()
+    for a in arks_merged:
+        for ls in a.get("learnableSkills") or []:
+            active_skill_ids.add(ls["id"])
+    for u in units_merged:
+        for sid in u.get("boardSkillIds") or []:
+            active_skill_ids.add(sid)
+
+    texts_summaries = (
+        [u.get("summaryEn", "") for u in units_merged]
+        + [a.get("summaryEn", "") for a in arks_merged]
+        + [item["title"] for item in reroll_raw]
+        + [item["body"] for item in reroll_raw]
+    )
+    translator.translate_missing(texts_summaries, "強度榜評語與首抽指南")
+
+    texts_unit_details = []
+    for u in units_merged:
+        for t in u.get("traits", []):
+            texts_unit_details.append(t.get("desc", ""))
+        for atk in u.get("attacks", []):
+            texts_unit_details.append(atk.get("desc", ""))
+    for a in arks_merged:
+        texts_unit_details.append(a.get("traitDesc", ""))
+        if a.get("arkSkill"):
+            texts_unit_details.append(a["arkSkill"].get("desc", ""))
+    translator.translate_missing(texts_unit_details, "角色個性／特技與聖物特性")
+
+    texts_skills = [
+        sk["desc"]
+        for sk in skills_norm
+        if sk["id"] in active_skill_ids and sk.get("desc")
+    ]
+    # 針對所有聖物可學技（玩家配裝真正會看）與高消費核心技補齊中文名稱
+    ark_learnable_ids = {ls["id"] for a in arks_merged for ls in (a.get("learnableSkills") or [])}
+    texts_skill_names = [
+        sk["name"]
+        for sk in skills_norm
+        if sk["id"] in ark_learnable_ids and not sk.get("nameZh")
+    ]
+    translator.translate_missing(texts_skills, "技能效果說明")
+    translator.translate_missing(texts_skill_names, "聖物可學技能中文名稱")
+
+    aer_equip_ids = {a["aer"]["id"] for a in arks_merged if a.get("aer") and a["aer"].get("type") == "Equip"}
+    texts_equips = [eq["desc"] for eq in equips_norm if eq.get("desc") and (eq["id"] in aer_equip_ids or eq.get("rarityRank", 0) >= 6)]
+    translator.translate_missing(texts_equips, "核心／乙太裝備效果")
+
+    # 回填翻譯進所有資料物件
+    for u in units_merged:
+        u["summaryZh"] = translator.get(u.get("summaryEn", "")) or u.get("summaryEn", "")
+        for t in u.get("traits", []):
+            t["descZh"] = translator.get(t.get("desc", "")) or t.get("desc", "")
+        for atk in u.get("attacks", []):
+            atk["descZh"] = translator.get(atk.get("desc", "")) or atk.get("desc", "")
+
+    for a in arks_merged:
+        a["summaryZh"] = translator.get(a.get("summaryEn", "")) or a.get("summaryEn", "")
+        a["traitDescZh"] = translator.get(a.get("traitDesc", "")) or a.get("traitDesc", "")
+        if a.get("arkSkill"):
+            a["arkSkill"]["descZh"] = translator.get(a["arkSkill"].get("desc", "")) or a["arkSkill"].get("desc", "")
+
+    for sk in skills_norm:
+        if not sk.get("nameZh") and sk["id"] in active_skill_ids:
+            sk["nameZh"] = translator.get(sk["name"]) or ""
+        sk["descZh"] = translator.get(sk.get("desc", "")) or sk.get("desc", "")
+
+    for eq in equips_norm:
+        eq["descZh"] = translator.get(eq.get("desc", "")) or eq.get("desc", "")
+
+    reroll_zh = [
+        {
+            "title": translator.get(item["title"]) or item["title"],
+            "body": translator.get(item["body"]) or item["body"],
+        }
+        for item in reroll_raw
+    ]
+
+    print("[4/5] 正在產生角色實戰推薦配裝指南並抓取巴哈姆特攻略...", flush=True)
+    skill_sources = build_skill_sources_index(arks_merged)
+    for u in units_merged:
+        u["buildGuide"] = generate_unit_build_guide(u, skill_by_id, skill_sources)
+
+    baha_posts: list[dict[str, Any]] = []
+    try:
+        g_posts = fetch_baha_posts(BAHA_GUIDE_URL, "攻略心得", limit=15)
+        i_posts = fetch_baha_posts(BAHA_INFO_URL, "官方情報", limit=8)
+        f_posts = fetch_baha_posts(BAHA_FORUM_URL, "熱門討論", limit=10)
+        seen_urls: set[str] = set()
+        for p in g_posts + i_posts + f_posts:
+            k = p["url"].split("&tnum=")[0]
+            if k not in seen_urls:
+                seen_urls.add(k)
+                baha_posts.append(p)
+        status_log["sources"]["bahamut"] = "ok"
+    except Exception as exc:
+        status_log["sources"]["bahamut"] = f"error: {exc}"
+        print(f"  [WARN] 巴哈姆特抓取失敗：{exc}", file=sys.stderr)
+
+    guides_path = DATA_DIR / "guides.json"
+    if not baha_posts and guides_path.exists():
+        old_g = load_json_file(guides_path, {})
+        baha_posts = old_g.get("bahaPosts", [])
+
+    print("[5/5] 正在原子寫入所有繁中結構化 JSON 至 data/...", flush=True)
+    atomic_write_json(DATA_DIR / "skills.json", skills_norm)
+    atomic_write_json(DATA_DIR / "units.json", units_merged)
+    atomic_write_json(DATA_DIR / "arks.json", arks_merged)
+    atomic_write_json(DATA_DIR / "equips.json", equips_norm)
+    atomic_write_json(DATA_DIR / "materials.json", materials_norm)
+    atomic_write_json(
+        guides_path,
+        {
+            "updatedAt": status_log["syncedAt"],
+            "rerollGuide": reroll_zh,
+            "bahaPosts": baha_posts,
+            "curated": build_curated_guides(),
+        },
+    )
+
+    status_log["counts"] = {
+        "units": len(units_merged),
+        "arks": len(arks_merged),
+        "skills": len(skills_norm),
+        "equips": len(equips_norm),
+        "materials": len(materials_norm),
+        "bahaPosts": len(baha_posts),
+        "zhCacheEntries": len(translator.cache),
+    }
+    atomic_write_json(DATA_DIR / "meta.json", status_log)
+    print(
+        f"[DONE] 同步完成：角色 {len(units_merged)} / 聖物 {len(arks_merged)} / "
+        f"翻譯快取 {len(translator.cache)} 條 / 巴哈 {len(baha_posts)} 篇"
+    )
+    return 0 if sheet_ok else 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

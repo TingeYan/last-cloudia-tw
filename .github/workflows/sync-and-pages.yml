@@ -1,0 +1,70 @@
+name: 同步攻略資料並部署 GitHub Pages
+
+on:
+  schedule:
+    # 每天台灣時間凌晨 04:00 (UTC 20:00) 自動同步最新試算表強度榜與巴哈攻略
+    - cron: '0 20 * * *'
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  sync-data:
+    if: github.event_name != 'push'
+    runs-on: ubuntu-latest
+    steps:
+      - name: 檢出倉庫
+        uses: actions/checkout@v4
+
+      - name: 設定 Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: 執行資料與強度榜同步腳本
+        run: python scripts/sync_data.py
+
+      - name: 若資料有更新則自動提交回 main
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add data/
+          if ! git diff --cached --quiet; then
+            git commit -m "chore: 自動同步最新強度榜與攻略資料"
+            git push
+          else
+            echo "資料無變動，略過提交。"
+          fi
+
+  deploy-pages:
+    needs: sync-data
+    if: always() && (needs.sync-data.result == 'success' || needs.sync-data.result == 'skipped')
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: 檢出最新檔案
+        uses: actions/checkout@v4
+
+      - name: 設定 GitHub Pages
+        uses: actions/configure-pages@v5
+
+      - name: 上傳靜態網站資產
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: '.'
+
+      - name: 發布至 GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4

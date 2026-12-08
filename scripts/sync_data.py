@@ -219,6 +219,20 @@ TERM_CORRECTIONS: list[tuple[str, str]] = [
     ("遊戲中最好的單位", "當前版本最強角色之一"),
     ("最好的單位", "頂尖角色"),
     ("單位", "角色"),
+    # 試算表評語常見機翻誤譯（perm support / power creep / bulk / super armor）
+    ("燙髮支持", "常駐輔助"),
+    ("燙髮", "常駐"),
+    ("動力爬行者", "被新角超越"),
+    ("超級裝甲", "霸體"),
+    ("體積", "耐久"),
+    ("著名的衛生部角色", "推薦英雄降臨祭限定角色"),
+    ("衛生部角色", "英雄降臨祭限定角色"),
+    ("快速重新滾動指南", "快速刷首抽指南"),
+    ("如何快速重新捲動", "如何快速刷首抽"),
+    ("重新滾動", "重刷首抽"),
+    ("重新捲動", "重刷首抽"),
+    ("費率提升角色", "機率 UP 當期角色"),
+    ("本地食空間癖：Tombland", "冥墓空間"),
     ("障礙", "護盾"),
     # 修正機翻誤譯與名詞統一
     ("汽車大梅蒂斯", "自動高階睿智 (Auto Grand Metis)"),
@@ -239,8 +253,31 @@ TERM_CORRECTIONS: list[tuple[str, str]] = [
     ("千兆", "極階"),
     ("大梅蒂斯", "大睿智"),
     ("超高級魔法陣", "高階魔法陣"),
+    ("連續的", "常駐"),
     ("連續 ", "常駐 "),
     ("持續加速", "常駐加速"),
+    ("持續急速", "常駐加速"),
+    ("黑暗技能傷害", "闇屬性特技傷害"),
+    ("黑暗物理攻擊", "闇屬性物理攻擊"),
+    ("黑暗魔法攻擊", "闇屬性魔法攻擊"),
+    ("暗屬性", "闇屬性"),
+    ("土屬性", "樹屬性"),
+    ("地球屬性", "樹屬性"),
+    ("閃電屬性", "雷屬性"),
+    ("光屬性", "光屬性"),
+    ("無屬性", "無屬性"),
+    ("暴擊", "爆擊"),
+    ("物理攻擊力", "物攻"),
+    ("魔法攻擊力", "魔攻"),
+    ("魔法力", "魔攻"),
+    ("智力+", "INT +"),
+    ("智力-", "INT -"),
+    ("力量+", "STR +"),
+    ("力量-", "STR -"),
+    ("防禦+", "DEF +"),
+    ("防禦-", "DEF -"),
+    ("精神+", "MND +"),
+    ("精神-", "MND -"),
     ("火力連擊", "火屬性連擊"),
     ("盟友", "我方隊友"),
     ("生命值", "HP"),
@@ -251,13 +288,29 @@ TERM_CORRECTIONS: list[tuple[str, str]] = [
     ("衣服 ", "服裝 "),
     ("Quantavirus 部署", "量子病毒展開"),
     ("夏季炒作", "夏日狂熱"),
+    ("裡維", "里維"),
+    ("瓦爾基裡", "瓦爾基里"),
+    ("塞裡歐斯", "塞里歐斯"),
+    ("隆瓦裡歐", "隆瓦里歐"),
+    ("馬裡烏斯", "馬里烏斯"),
+    ("託裡修拉", "托里修拉"),
+    ("裡格洛諾", "里格洛諾"),
+    ("韋諾克裡夫", "韋諾克里夫"),
+    ("裡格爾", "里格爾"),
+    ("萊加裡昂", "萊加里昂"),
+    ("迪裡昂", "迪里昂"),
+    ("露囚裡安", "露囚里安"),
+    ("舞臺", "舞台"),
+    ("遺蹟", "遺跡"),
 ]
 
 
 def post_edit_zh(text: str) -> str:
     if not text:
         return ""
-    out = zhconv.convert(text, "zh-tw")
+    # 保護「里」「台」：zhconv zh-tw 會誤轉成「裡」「臺」，破壞音譯名（特里翁、斷頭台）
+    guarded = text.replace("里", "\ue000").replace("台", "\ue001")
+    out = zhconv.convert(guarded, "zh-tw").replace("\ue000", "里").replace("\ue001", "台")
     for src, dst in TERM_CORRECTIONS:
         out = out.replace(src, dst)
     out = out.replace("乙太獎勵(AER) (AER)", "乙太獎勵 (AER)")
@@ -364,7 +417,8 @@ def has_cjk(text: str) -> bool:
 
 
 def has_kana(text: str) -> bool:
-    return bool(re.search(r"[\u3040-\u30ff]", text or ""))
+    # 排除 U+30FB「・」：中文譯名常用作間隔號，並非日文假名
+    return bool(re.search(r"[\u3040-\u30fa\u30fc-\u30ff]", text or ""))
 
 
 def rule_translate_skill(text: str, allow_partial: bool = False) -> str | None:
@@ -393,17 +447,23 @@ class BatchTranslator:
         self.lock = threading.Lock()
         self.dirty = False
         self.rate_limited = False
+        # 全程翻譯時間預算（可由環境變數覆寫）；超時即存檔收工，下次排程接續，不再以固定批次數硬截斷
+        budget = int(os.environ.get("ZH_TRANSLATE_BUDGET_SEC", "900"))
+        self.deadline = time.monotonic() + budget
 
     def get(self, text: str) -> str:
         t = (text or "").strip()
         if not t:
             return ""
-        if re.fullmatch(r"[A-Za-z]{2,4}\s*[+-]\d+%?", t):
-            return t
-        if t in self.cache:
-            return post_edit_zh(self.cache[t])
+        cached = self.cache.get(t, "")
+        if cached and has_cjk(cached):
+            return post_edit_zh(cached)
         ruled = translate_desc_rule(t, strict_pure=True)
-        return post_edit_zh(ruled) if ruled else ""
+        if ruled:
+            return post_edit_zh(ruled)
+        if cached:
+            return post_edit_zh(cached)
+        return ""
 
     def translate_missing(self, texts: list[str], label: str = "") -> None:
         if self.rate_limited:
@@ -446,25 +506,21 @@ class BatchTranslator:
         if cur:
             batches.append(cur)
 
-        max_batches = 25
-        if len(batches) > max_batches:
-            batches = batches[:max_batches]
-        print(f"  [翻譯中] {label}：共 {len(unique_needed)} 筆（執行前 {len(batches)} 批，防超時）...", flush=True)
+        print(f"  [翻譯中] {label}：共 {len(unique_needed)} 筆，分 {len(batches)} 批（有時間預算，可續跑）...", flush=True)
 
         for b_idx, items in enumerate(batches):
             if self.rate_limited:
+                break
+            if time.monotonic() > self.deadline:
+                print("    [時間預算用盡] 已存檔，剩餘項目留待下次同步接續翻譯", flush=True)
                 break
             payload_lines = [f"[[{idx}]] {txt.replace(chr(10), ' ')}" for idx, txt in enumerate(items)]
             joined = "\n".join(payload_lines)
             body = urllib.parse.urlencode({"client": "gtx", "sl": "en", "tl": "zh-TW", "dt": "t", "q": joined}).encode("utf-8")
             try:
-                req = urllib.request.Request(
-                    "https://translate.googleapis.com/translate_a/single",
-                    data=body,
-                    headers={"User-Agent": USER_AGENT, "Content-Type": "application/x-www-form-urlencoded"},
-                )
-                with urllib.request.urlopen(req, timeout=8) as resp:
-                    parsed = json.loads(resp.read().decode("utf-8", errors="ignore"))
+                parsed = self._post_with_backoff(body)
+                if parsed is None:
+                    break
                 translated_full = "".join(seg[0] for seg in parsed[0] if seg and seg[0])
                 matches = list(re.finditer(r"\[\[\s*(\d+)\s*\]\]", translated_full))
                 if len(matches) == len(items):
@@ -476,19 +532,36 @@ class BatchTranslator:
                         if 0 <= idx < len(items) and seg_zh:
                             self.cache[items[idx]] = seg_zh
                             self.dirty = True
-            except urllib.error.HTTPError as he:
-                if he.code == 429:
-                    self.rate_limited = True
-                    print(f"    [熔斷] 遭遇 429 限流，剩餘項目改用本地規則直譯（快取已保存 {len(self.cache)} 筆）", flush=True)
-                    break
             except Exception:
                 pass
             if (b_idx + 1) % 8 == 0:
                 self.save()
-            time.sleep(0.35)
+            time.sleep(0.5)
 
         self.save()
         print(f"  [翻譯結束] {label}：目前快取共 {len(self.cache)} 筆", flush=True)
+
+    def _post_with_backoff(self, body: bytes) -> Any | None:
+        """呼叫翻譯端點；遇 429 以遞增等待重試，仍被限流則熔斷（回傳 None），絕不硬闖。"""
+        for wait_sec in (0, 20, 60):
+            if wait_sec:
+                time.sleep(wait_sec)
+            try:
+                req = urllib.request.Request(
+                    "https://translate.googleapis.com/translate_a/single",
+                    data=body,
+                    headers={"User-Agent": USER_AGENT, "Content-Type": "application/x-www-form-urlencoded"},
+                )
+                with urllib.request.urlopen(req, timeout=10) as resp:
+                    return json.loads(resp.read().decode("utf-8", errors="ignore"))
+            except urllib.error.HTTPError as he:
+                if he.code != 429:
+                    return [[]]  # 非限流錯誤：略過此批，不熔斷
+            except Exception:
+                return [[]]
+        self.rate_limited = True
+        print(f"    [熔斷] 持續 429 限流，已保存快取 {len(self.cache)} 筆，剩餘項目留待下次同步", flush=True)
+        return None
 
     def save(self) -> None:
         with self.lock:
@@ -577,6 +650,15 @@ def infer_unit_zh(name: str, char_name: str, shift_name: str, unit_map: dict[str
     if short_key in unit_map:
         return f"{prefix}{unit_map[short_key]}（{clean}）"
     return f"{prefix}{clean}"
+
+
+def exact_glossary_match(entry: dict[str, Any], glossary_map: dict[str, str]) -> str:
+    """若角色或聖物於主詞庫具備精確條目，回傳該官方譯名（避免被 BWIKI 或快取覆寫）。"""
+    name = (entry.get("name") or "").strip()
+    if name in glossary_map:
+        return glossary_map[name]
+    sheet_clean = re.sub(r"\[Insight\]", "", entry.get("sheetName", ""), flags=re.I).replace("\n", " ").strip()
+    return glossary_map.get(sheet_clean, "")
 
 
 def translate_roles(raw_role_str: str, role_map: dict[str, str]) -> list[str]:
@@ -941,7 +1023,12 @@ def merge_unit_tiers(
         gvg_def = to_score(r[8] if len(r) > 8 else "")
         gvg_roles_raw = r[9] if len(r) > 9 else ""
         avail = (r[10] if len(r) > 10 else "").strip()
-        summary_en = (r[13] if len(r) > 13 else "").strip() or (r[12] if len(r) > 12 else "").strip()
+        base_summary = (r[13] if len(r) > 13 else "").strip() or (r[12] if len(r) > 12 else "").strip()
+        niche_summary = (r[15] if len(r) > 15 else "").strip() or (r[14] if len(r) > 14 else "").strip()
+        if base_summary and niche_summary and niche_summary not in base_summary:
+            summary_en = f"{base_summary}\n【特化亮點】{niche_summary}"
+        else:
+            summary_en = base_summary or niche_summary
         rel_date = (r[16] if len(r) > 16 else "").strip()
 
         gm = match_goldmine_unit(raw_name, gm_units)
@@ -1409,6 +1496,8 @@ def main() -> int:
     for u in units_merged:
         for sid in u.get("boardSkillIds") or []:
             active_skill_ids.add(sid)
+        for sid in u.get("insightSkillIds") or []:
+            active_skill_ids.add(sid)
 
     texts_summaries = (
         [u.get("summaryEn", "") for u in units_merged]
@@ -1436,18 +1525,51 @@ def main() -> int:
         if sk["id"] in active_skill_ids and sk.get("desc")
     ]
     # 針對所有聖物可學技（玩家配裝真正會看）與高消費核心技補齊中文名稱
-    ark_learnable_ids = {ls["id"] for a in arks_merged for ls in (a.get("learnableSkills") or [])}
     texts_skill_names = [
         sk["name"]
         for sk in skills_norm
-        if sk["id"] in ark_learnable_ids and not sk.get("nameZh")
+        if sk["id"] in active_skill_ids and not sk.get("nameZh")
     ]
     translator.translate_missing(texts_skills, "技能效果說明")
-    translator.translate_missing(texts_skill_names, "聖物可學技能中文名稱")
+    translator.translate_missing(texts_skill_names, "星盤與聖物可學技能名稱")
 
     aer_equip_ids = {a["aer"]["id"] for a in arks_merged if a.get("aer") and a["aer"].get("type") == "Equip"}
-    texts_equips = [eq["desc"] for eq in equips_norm if eq.get("desc") and (eq["id"] in aer_equip_ids or eq.get("rarityRank", 0) >= 6)]
+    texts_equips = [
+        eq["desc"]
+        for eq in equips_norm
+        if eq.get("desc") and (eq["id"] in aer_equip_ids or eq.get("rarityRank", 0) >= 6)
+    ]
     translator.translate_missing(texts_equips, "核心／乙太裝備效果")
+
+    unit_map_zh = glossary.get("units", {})
+    ark_map_zh = glossary.get("arks", {})
+
+    # 名稱類文本（角色／聖物／個性／特技／裝備）：優先序在說明文之後，受時間預算保護
+    texts_names = (
+        [
+            u["name"]
+            for u in units_merged
+            if not exact_glossary_match(u, unit_map_zh)
+            and (not has_cjk(re.sub("【啟示】", "", u.get("nameZh", ""))) or has_kana(u.get("nameZh", "")))
+        ]
+        + [
+            a["name"]
+            for a in arks_merged
+            if not exact_glossary_match(a, ark_map_zh)
+            and (not has_cjk(a.get("nameZh", "")) or has_kana(a.get("nameZh", "")))
+        ]
+        + [t.get("name", "") for u in units_merged for t in u.get("traits", [])]
+        + [atk.get("name", "") for u in units_merged for atk in u.get("attacks", [])]
+        + [eq["name"] for eq in equips_norm if eq["id"] in aer_equip_ids and (not has_cjk(eq.get("nameZh", "")) or has_kana(eq.get("nameZh", "")))]
+    )
+    translator.translate_missing(texts_names, "角色／聖物／個性／特技／乙太裝備名稱")
+
+    # 其餘低優先裝備說明與裝備名稱（量大，續跑式補齊）
+    texts_rest = (
+        [eq["desc"] for eq in equips_norm if eq.get("desc")]
+        + [eq["name"] for eq in equips_norm if eq.get("name") and eq.get("rarityRank", 0) >= 6]
+    )
+    translator.translate_missing(texts_rest, "其餘裝備效果與高稀有裝備名稱")
 
     # 回填翻譯與 BWIKI 官方繁體中文資料進所有物件
     bw_units = bwiki_tw.get("units", {})
@@ -1459,9 +1581,13 @@ def main() -> int:
         u["summaryZh"] = translator.get(u.get("summaryEn", "")) or u.get("summaryEn", "")
         base_uid = u["id"].replace("_insight", "")
         bw_u = bw_units.get(base_uid)
+        exact_unit_zh = exact_glossary_match(u, unit_map_zh)
+        if exact_unit_zh:
+            u["nameZh"] = ("【啟示】" if u.get("isInsight") else "") + exact_unit_zh
         if bw_u:
-            if bw_u.get("nameZh"):
-                u["nameZh"] = ("【啟示】" if u.get("isInsight") else "") + bw_u["nameZh"]
+            bw_uname = post_edit_zh(bw_u.get("nameZh") or "")
+            if not exact_unit_zh and bw_uname and has_cjk(bw_uname) and not has_kana(bw_uname):
+                u["nameZh"] = ("【啟示】" if u.get("isInsight") else "") + bw_uname
             if bw_u.get("traits"):
                 for idx, t in enumerate(u.get("traits", [])):
                     if idx < len(bw_u["traits"]):
@@ -1501,11 +1627,14 @@ def main() -> int:
     for a in arks_merged:
         a["summaryZh"] = translator.get(a.get("summaryEn", "")) or a.get("summaryEn", "")
         bw_a = bw_arks.get(a["id"])
+        exact_ark_zh = exact_glossary_match(a, ark_map_zh)
+        if exact_ark_zh:
+            a["nameZh"] = exact_ark_zh
         if bw_a:
-            bw_name = bw_a.get("nameZh") or ""
-            if bw_name and not has_kana(bw_name):
+            bw_name = post_edit_zh(bw_a.get("nameZh") or "")
+            if not exact_ark_zh and bw_name and not has_kana(bw_name):
                 a["nameZh"] = bw_name
-            elif not a.get("nameZh") and bw_name:
+            elif not exact_ark_zh and not a.get("nameZh") and bw_name:
                 a["nameZh"] = bw_name
             if bw_a.get("traitDescZh"):
                 a["traitDescZh"] = bw_a["traitDescZh"]
@@ -1516,14 +1645,40 @@ def main() -> int:
         if a.get("arkSkill") and not a["arkSkill"].get("descZh"):
             a["arkSkill"]["descZh"] = translator.get(a["arkSkill"].get("desc", "")) or a["arkSkill"].get("desc", "")
 
+    # 名稱快取回填：角色／聖物／裝備（手動精譯與機翻皆經快取；須含漢字且非日文）
+    def zh_name_from_cache(en_name: str) -> str:
+        z = translator.cache.get((en_name or "").strip(), "")
+        return post_edit_zh(z) if z and has_cjk(z) and not has_kana(z) else ""
+
+    for u in units_merged:
+        if exact_glossary_match(u, unit_map_zh):
+            continue
+        cur_name = re.sub("【啟示】", "", u.get("nameZh", ""))
+        if not has_cjk(cur_name) or has_kana(cur_name):
+            z = zh_name_from_cache(u.get("name", ""))
+            if z:
+                u["nameZh"] = ("【啟示】" if u.get("isInsight") else "") + z
+    for a in arks_merged:
+        if exact_glossary_match(a, ark_map_zh):
+            continue
+        if not has_cjk(a.get("nameZh", "")) or has_kana(a.get("nameZh", "")):
+            z = zh_name_from_cache(a.get("name", ""))
+            if z:
+                a["nameZh"] = z
+    for eq in equips_norm:
+        if not has_cjk(eq.get("nameZh", "")) or has_kana(eq.get("nameZh", "")):
+            z = zh_name_from_cache(eq.get("name", ""))
+            if z:
+                eq["nameZh"] = z
+
     for sk in skills_norm:
         bw_s = bw_skills.get(sk["id"])
         if bw_s:
-            bw_sn = bw_s.get("nameZh") or ""
+            bw_sn = post_edit_zh(bw_s.get("nameZh") or "")
             if bw_sn and has_cjk(bw_sn) and not has_kana(bw_sn):
                 sk["nameZh"] = bw_sn
-            if bw_s.get("descZh"):
-                sk["descZh"] = bw_s["descZh"]
+            if bw_s.get("descZh") and has_cjk(bw_s["descZh"]) and not has_kana(bw_s["descZh"]):
+                sk["descZh"] = post_edit_zh(bw_s["descZh"])
         if not sk.get("nameZh") and sk["id"] in active_skill_ids:
             # 優先使用詞庫／快取（需確定含漢字且非日文）或結構化名稱規則轉換
             cached_n = translator.cache.get(sk["name"], "")
@@ -1537,18 +1692,23 @@ def main() -> int:
             sk["descZh"] = translator.get(sk.get("desc", "")) or sk.get("desc", "")
         else:
             sk["descZh"] = post_edit_zh(sk["descZh"])
+            if not has_cjk(sk["descZh"]):
+                sk["descZh"] = translator.get(sk.get("desc", "")) or sk["descZh"]
 
     for eq in equips_norm:
         bw_e = bw_equips.get(eq["id"])
         if bw_e:
-            if bw_e.get("nameZh"):
-                eq["nameZh"] = bw_e["nameZh"]
+            bw_en = post_edit_zh(bw_e.get("nameZh") or "")
+            if bw_en and has_cjk(bw_en) and not has_kana(bw_en):
+                eq["nameZh"] = bw_en
             if bw_e.get("descZh"):
-                eq["descZh"] = bw_e["descZh"]
+                eq["descZh"] = post_edit_zh(bw_e["descZh"])
             if bw_e.get("sourceZh"):
-                eq["sourceZh"] = bw_e["sourceZh"]
+                eq["sourceZh"] = post_edit_zh(bw_e["sourceZh"])
         if not eq.get("descZh"):
             eq["descZh"] = translator.get(eq.get("desc", "")) or eq.get("desc", "")
+        else:
+            eq["descZh"] = post_edit_zh(eq["descZh"])
 
     reroll_zh = [
         {

@@ -41,7 +41,8 @@ def to_tw(text: str) -> str:
     s = re.sub(r"\[\[([^\]]+)\]\]", r"\1", s)
     s = s.replace("'''", "").replace("''", "")
     s = re.sub(r"\n{3,}", "\n\n", s)
-    s = zhconv.convert(s, "zh-tw")
+    guarded = s.replace("里", "\ue000").replace("台", "\ue001")
+    s = zhconv.convert(guarded, "zh-tw").replace("\ue000", "里").replace("\ue001", "台")
     for src, dst in TW_TERM_FIXES:
         s = s.replace(src, dst)
     return s.strip()

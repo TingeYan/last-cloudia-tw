@@ -105,7 +105,69 @@ NAME_PHRASES: list[tuple[str, str]] = [
     ("Undead Shield", "不死護盾"),
     ("Spirit Shield", "精靈護盾"),
     ("Sky Shield", "對空護盾"),
+    ("Fire Shield", "火屬性護盾"),
+    ("Ice Shield", "冰屬性護盾"),
+    ("Earth Shield", "樹屬性護盾"),
+    ("Thunder Shield", "雷屬性護盾"),
+    ("Light Shield", "光屬性護盾"),
+    ("Dark Shield", "闇屬性護盾"),
+    ("Fire WP Breakthrough", "火屬性弱點突破"),
+    ("Ice WP Breakthrough", "冰屬性弱點突破"),
+    ("Earth WP Breakthrough", "樹屬性弱點突破"),
+    ("Thunder WP Breakthrough", "雷屬性弱點突破"),
+    ("Light WP Breakthrough", "光屬性弱點突破"),
+    ("Dark WP Breakthrough", "闇屬性弱點突破"),
+    ("WP Breakthrough", "弱點突破"),
+    ("Counter Boost", "反擊增幅"),
+    ("Armor Boost", "鎧甲增幅"),
+    ("Helm Boost", "頭盔增幅"),
+    ("Accessory Boost", "飾品增幅"),
+    ("Skill 1 Boost", "特技 1 增幅"),
+    ("Skill 2 Boost", "特技 2 增幅"),
+    ("Skill 3 Boost", "特技 3 增幅"),
+    ("Cross Drive", "交叉驅動"),
+    ("Slayer", "殺手"),
+    ("Orgone Up", "奧剛提升"),
+    ("Heroism Up", "英雄氣概提升"),
+    ("Boost Lifeguide", "生命導引強化"),
+    ("Battle Armor Up", "戰甲提升"),
+    ("Boost Safeguard", "防護強化"),
+    ("Spellwise", "魔導智慧"),
+    ("Weakpoint Breakthrough", "弱點突破"),
+    ("Fist Mastery", "拳套精通"),
+    ("Fist High Boost", "拳套高階增幅"),
+    ("Fist Mega Boost", "拳套超階增幅"),
+    ("Fist Giga Boost", "拳套極階增幅"),
+    ("Armor Mastery", "鎧甲精通"),
+    ("Clothes Mastery", "服裝精通"),
+    ("Robe Mastery", "法袍精通"),
+    ("Shadow Weapon", "影武"),
+    ("Weapon Wall", "武器防護壁"),
+    ("Infinity Shield", "無限護盾"),
+    ("Infinity High Boost", "無限高階增幅"),
+    ("Infinity High Drive", "無限高階驅動"),
+    ("Magic Nullification Shield", "魔法無效護盾"),
+    ("Single Wield Supremacy", "單持至上"),
+    ("Giant Killing", "巨人殺手"),
+    ("Anti-Type LB", "對種族上限"),
+    ("Anti- Type Boost", "對種族增幅"),
+    ("Anti-Type Boost", "對種族增幅"),
+    ("All Attribute Damage Boost", "全屬性傷害增幅"),
+    ("Attack Raise", "攻擊提升"),
+    ("Attack Soul", "攻擊之魂"),
+    ("Fire", "火屬性"),
+    ("Ice", "冰屬性"),
+    ("Earth", "樹屬性"),
+    ("Thunder", "雷屬性"),
+    ("Light", "光屬性"),
+    ("Dark", "闇屬性"),
+    ("Rush", "突進"),
+    ("Drive", "驅動"),
+    ("Boost", "增幅"),
 ]
+
+# 強制依原文詞組長度由長到短排序，避免短詞先匹配截斷複合詞（如 Mastery 截斷 Hammer Mastery）
+NAME_PHRASES = sorted(NAME_PHRASES, key=lambda kv: len(kv[0]), reverse=True)
 
 # 高覆蓋率英文句型→繁中轉換規則（全部加 \b 單字邊界防誤傷）
 DESC_PHRASES: list[tuple[str, str]] = [
@@ -252,6 +314,57 @@ DESC_PHRASES: list[tuple[str, str]] = [
     (r"\bmax\b", "最大"),
     (r"\bsec\b", "秒"),
     (r"(\+\d+)\s*\binstead\.?", r"\1（改為套用）。"),
+    (r"\bupper left\b", "左上"),
+    (r"\bupper right\b", "右上"),
+    (r"\blower left\b", "左下"),
+    (r"\blower right\b", "右下"),
+    (r"\bDamage to enemies with status ailments\b", "對處於異常狀態敵人的傷害"),
+    (r"\bDamage cap to enemies with status ailments\b", "對處於異常狀態敵人的傷害上限"),
+    (r"\bDamage to airborne enemies\b", "對浮空敵人傷害"),
+    (r"\bDamage taken from ([A-Za-z]+) types?\b", r"受到\1系敵人傷害"),
+    (r"\bDamage from ([A-Za-z]+) types?\b", r"受到\1系敵人傷害"),
+    (r"\bDamage from enemies' (Fire|Ice|Earth|Thunder|Light|Dark|No-Attribute) attacks\b", r"受到敵人\1屬性攻擊傷害"),
+    (r"\bDamage against bosses\b", "對頭目傷害"),
+    (r"\bDamage cap against bosses\b", "對頭目傷害上限"),
+    (r"\bSkill ([123]) damage\b", r"特技 \1 傷害"),
+    (r"\bGive physical attacks an anti-([A-Za-z/ ]+) type effect\.?", r"賦予物理攻擊對\1系特效。"),
+    (r"\bGive magic attacks an anti-([A-Za-z/ ]+) type effect\.?", r"賦予魔法攻擊對\1系特效。"),
+    (r"\bGive (?:all )?attacks an anti-([A-Za-z/ ]+) type effect\.?", r"賦予攻擊對\1系特效。"),
+    (r"\bDamage to ([A-Za-z/ ]+)-type enemies\b", r"對\1系敵人傷害"),
+    (r"\bDamage to ([A-Za-z/ ]+) types\b", r"對\1系敵人傷害"),
+    (r"\bDamage to physically attacking/ Countering enemies\b", "對物理攻擊／反擊敵人傷害"),
+    (r"\bDamage to physically attacking enemies\b", "對物理攻擊敵人傷害"),
+    (r"\bWhen equipped with only one weapon, chance for skills/ Counters to\b", "僅裝備單一把武器時，特技／反擊有機率"),
+    (r"\bWhen only weapon equipped is one sword, chance for skills/ Counters to\b", "僅裝備單一把劍時，特技／反擊有機率"),
+    (r"\bContinuous ([A-Za-z0-9/ +]+) effect\.?", r"常駐賦予「\1」效果。"),
+    (r"\bAll attribute magic attack damage\b", "全屬性魔法攻擊傷害"),
+    (r"\bAll attribute physical attack damage\b", "全屬性物理攻擊傷害"),
+    (r"\bNon-stacking\b", "不疊加"),
+    (r"\bnon-stacking\b", "不疊加"),
+    (r"\bCritical rate\b", "爆擊率"),
+    (r"\bCritical damage\b", "爆擊傷害"),
+    (r"\bSoldier\b", "戰士"),
+    (r"\bKnight\b", "騎士"),
+    (r"\bSniper\b", "狙擊手"),
+    (r"\bSorcerer\b", "法師"),
+    (r"\bGod\b", "神族"),
+    (r"\bDragon\b", "龍族"),
+    (r"\bBird\b", "鳥族"),
+    (r"\bInsect\b", "昆蟲"),
+    (r"\bPlant\b", "植物"),
+    (r"\bFish\b", "魚族"),
+    (r"\bStone\b", "礦石"),
+    (r"\bMachine\b", "機械"),
+    (r"\bDemonic\b", "魔族"),
+    (r"\bHuman\b", "人族"),
+    (r"\bSteelbrute\b", "鋼獸"),
+    (r"\bGrotesque\b", "異形"),
+    (r"\bMirage\b", "幻影"),
+    (r"\bGrand Brave\b", "大勇氣"),
+    (r"\bHigh Protection\b", "高階守護"),
+    (r"\bGrand Fort\b", "大堡壘"),
+    (r"\bGrand Aura\b", "大光環"),
+    (r"\bGrand Metis\b", "大睿智"),
     (r"\binstead\.?", "（改為套用）。"),
     (r"\band\b", "與"),
     (r"\bor\b", "或"),
@@ -265,18 +378,37 @@ def translate_skill_name_rule(en_name: str) -> str:
     out = s
     changed = False
     for src, dst in NAME_PHRASES:
-        if src in out:
-            out = out.replace(src, dst)
+        pat = r"(?<![A-Za-z0-9])" + re.escape(src) + r"(?![A-Za-z0-9])"
+        new_out, n_sub = re.subn(pat, dst, out)
+        if n_sub:
+            out = new_out
             changed = True
     out = out.replace("超越： ", "超越：")
     out = re.sub(r"\s{2,}", " ", out).strip()
-    return out if changed else ""
+    if not changed:
+        return ""
+    # 清理中文與中文之間的單餘空白，保留英文縮寫/羅馬數字旁的空白
+    out = re.sub(r"([\u4e00-\u9fff])\s+([\u4e00-\u9fff])", r"\1\2", out)
+    # 若置換後仍殘留未翻英文單字（排除羅馬數字與常見能力縮寫），則不輸出半中半英殘缺譯名
+    cleaned = re.sub(r"\b(I|II|III|IV|V|VI|MAX|HP|MP|STR|DEF|INT|MND|SCT|SC|WP|LB|Lv)\b", "", out, flags=re.I)
+    if re.search(r"[A-Za-z]{2,}", cleaned):
+        return ""
+    return out
 
 
 def translate_desc_rule(text: str, strict_pure: bool = True) -> str:
     t = (text or "").strip()
     if not t:
         return ""
+    # 純屬性面板加成（如 "STR/ DEF/ HP +15%."）直接標準化為繁中格式
+    stat_m = re.fullmatch(
+        r"((?:HP|MP|STR|DEF|INT|MND)(?:\s*/\s*(?:HP|MP|STR|DEF|INT|MND))*)\s*([+-]\d+%?)\.?",
+        t,
+        flags=re.I,
+    )
+    if stat_m:
+        stats_part = re.sub(r"\s*/\s*", "／", stat_m.group(1).upper())
+        return f"基礎數值 {stats_part} {stat_m.group(2)}。"
     out = t
     for pat, rep in DESC_PHRASES:
         out = re.sub(pat, rep, out, flags=re.I)

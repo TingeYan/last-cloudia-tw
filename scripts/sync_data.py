@@ -400,7 +400,10 @@ class BatchTranslator:
         if cur:
             batches.append(cur)
 
-        print(f"  [翻譯中] {label}：共 {len(unique_needed)} 筆（{len(batches)} 批，循序節流防 429）...", flush=True)
+        max_batches = 25
+        if len(batches) > max_batches:
+            batches = batches[:max_batches]
+        print(f"  [翻譯中] {label}：共 {len(unique_needed)} 筆（執行前 {len(batches)} 批，防超時）...", flush=True)
 
         for b_idx, items in enumerate(batches):
             if self.rate_limited:

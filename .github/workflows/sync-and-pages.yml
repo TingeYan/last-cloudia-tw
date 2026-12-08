@@ -5,6 +5,12 @@ on:
     # 每天台灣時間凌晨 04:00 (UTC 20:00) 自動同步最新試算表強度榜與巴哈攻略
     - cron: '0 20 * * *'
   workflow_dispatch:
+    inputs:
+      run_sync:
+        description: '是否同時執行資料同步腳本'
+        required: false
+        default: false
+        type: boolean
   push:
     branches:
       - main
@@ -16,11 +22,11 @@ permissions:
 
 concurrency:
   group: pages
-  cancel-in-progress: false
+  cancel-in-progress: true
 
 jobs:
   sync-data:
-    if: github.event_name != 'push'
+    if: github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.run_sync)
     runs-on: ubuntu-latest
     steps:
       - name: 檢出倉庫

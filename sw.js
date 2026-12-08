@@ -1,4 +1,4 @@
-const CACHE_NAME = 'lc-guide-v9';
+const CACHE_NAME = 'lc-guide-v10';
 const APP_SHELL = [
   './',
   './index.html',

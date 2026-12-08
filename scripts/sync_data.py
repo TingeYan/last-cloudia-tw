@@ -313,9 +313,23 @@ def post_edit_zh(text: str) -> str:
     out = zhconv.convert(guarded, "zh-tw").replace("\ue000", "里").replace("\ue001", "台")
     for src, dst in TERM_CORRECTIONS:
         out = out.replace(src, dst)
+    # 僅在混入中文語境或明確界定詞元時替換殘留英文遊戲術語，避免破壞純英文原文
+    if has_cjk(out):
+        out = re.sub(r"(?<![A-Za-z])Boss\s*Wave(?![A-Za-z])", "頭目波次", out, flags=re.I)
+        out = re.sub(r"(?<![A-Za-z])Wave(?![A-Za-z])", "波次", out, flags=re.I)
+        out = re.sub(r"(?<![A-Za-z])buffs?(?![A-Za-z])", "增益", out, flags=re.I)
+        out = re.sub(r"(?<![A-Za-z])debuffs?(?![A-Za-z])", "減益", out, flags=re.I)
+        out = re.sub(r"(?<![A-Za-z])AoE(?![A-Za-z])", "範圍攻擊", out, flags=re.I)
+        out = re.sub(r"([\u4e00-\u9fff])\s*Break(?![A-Za-z])", r"\1破防", out)
     out = out.replace("乙太獎勵(AER) (AER)", "乙太獎勵 (AER)")
     out = out.replace("乙太獎勵(AER)(AER)", "乙太獎勵 (AER)")
     return out.strip()
+
+
+def pick_clean_zh(text: str | None) -> str:
+    """僅採信含漢字且無日文假名之繁中文案，並套用術語與字形校正。"""
+    s = post_edit_zh((text or "").strip())
+    return s if s and has_cjk(s) and not has_kana(s) else ""
 
 
 SKILL_RULE_PATTERNS: list[tuple[str, str]] = [
@@ -492,8 +506,8 @@ class BatchTranslator:
             print(f"  [翻譯快取命中] {label}：0 筆待翻", flush=True)
             return
 
-        batches: list[list[str]] = []
-        cur: list[str] = []
+        batches: list[list[tuple[str, str]]] = []
+        cur: list[tuple[str, str]] = []
         cur_chars = 0
         for t in unique_needed:
             safe_t = t[:700]
@@ -501,7 +515,7 @@ class BatchTranslator:
                 batches.append(cur)
                 cur = []
                 cur_chars = 0
-            cur.append(safe_t)
+            cur.append((t, safe_t))
             cur_chars += len(safe_t) + 12
         if cur:
             batches.append(cur)
@@ -514,7 +528,7 @@ class BatchTranslator:
             if time.monotonic() > self.deadline:
                 print("    [時間預算用盡] 已存檔，剩餘項目留待下次同步接續翻譯", flush=True)
                 break
-            payload_lines = [f"[[{idx}]] {txt.replace(chr(10), ' ')}" for idx, txt in enumerate(items)]
+            payload_lines = [f"[[{idx}]] {safe_txt.replace(chr(10), ' ')}" for idx, (_, safe_txt) in enumerate(items)]
             joined = "\n".join(payload_lines)
             body = urllib.parse.urlencode({"client": "gtx", "sl": "en", "tl": "zh-TW", "dt": "t", "q": joined}).encode("utf-8")
             try:
@@ -530,7 +544,7 @@ class BatchTranslator:
                         end = matches[i + 1].start() if i + 1 < len(matches) else len(translated_full)
                         seg_zh = post_edit_zh(translated_full[start:end].strip())
                         if 0 <= idx < len(items) and seg_zh:
-                            self.cache[items[idx]] = seg_zh
+                            self.cache[items[idx][0]] = seg_zh
                             self.dirty = True
             except Exception:
                 pass
@@ -664,9 +678,11 @@ def exact_glossary_match(entry: dict[str, Any], glossary_map: dict[str, str]) ->
 def translate_roles(raw_role_str: str, role_map: dict[str, str]) -> list[str]:
     if not raw_role_str:
         return []
-    tokens = [t.strip() for t in re.split(r"[\n,/]+", raw_role_str) if t.strip()]
+    tokens = [re.sub(r"\s+", " ", t).strip() for t in re.split(r"[\n,/]+", raw_role_str) if t.strip()]
     out: list[str] = []
     for tk in tokens:
+        if re.fullmatch(r"[~\-_=*.\s]+", tk):
+            continue
         if tk in role_map:
             out.append(role_map[tk])
         else:
@@ -1010,7 +1026,7 @@ def merge_unit_tiers(
         if len(r) < 2:
             continue
         raw_name = (r[1] or "").strip()
-        if not raw_name or raw_name.lower() == "unit":
+        if not raw_name or raw_name.lower() == "unit" or re.search(r"^the meta\b|\[\d+\.\d+\s+and above\]", raw_name, re.I):
             continue
 
         is_insight = "[insight]" in raw_name.lower()
@@ -1022,13 +1038,14 @@ def merge_unit_tiers(
         gvg_atk = to_score(r[7] if len(r) > 7 else "")
         gvg_def = to_score(r[8] if len(r) > 8 else "")
         gvg_roles_raw = r[9] if len(r) > 9 else ""
-        avail = (r[10] if len(r) > 10 else "").strip()
+        avail = re.sub(r"\s+", " ", (r[10] if len(r) > 10 else "")).strip()
         base_summary = (r[13] if len(r) > 13 else "").strip() or (r[12] if len(r) > 12 else "").strip()
         niche_summary = (r[15] if len(r) > 15 else "").strip() or (r[14] if len(r) > 14 else "").strip()
         if base_summary and niche_summary and niche_summary not in base_summary:
             summary_en = f"{base_summary}\n【特化亮點】{niche_summary}"
         else:
             summary_en = base_summary or niche_summary
+            niche_summary = "" if base_summary else niche_summary
         rel_date = (r[16] if len(r) > 16 else "").strip()
 
         gm = match_goldmine_unit(raw_name, gm_units)
@@ -1086,6 +1103,8 @@ def merge_unit_tiers(
         entry["arenaRolesZh"] = arena_roles_zh
         entry["gvgRolesZh"] = gvg_roles_zh
         entry["availabilityZh"] = rel_zh_map.get(avail, entry.get("releaseTypeZh") or avail)
+        entry["summaryBaseEn"] = base_summary
+        entry["summaryNicheEn"] = niche_summary
         entry["summaryEn"] = summary_en
         entry["summaryZh"] = ""
         merged.append(entry)
@@ -1138,7 +1157,7 @@ def merge_ark_tiers(
         aer_sc = to_score(r[5] if len(r) > 5 else "")
         pvp_sc = to_score(r[6] if len(r) > 6 else "")
         ark_skill_sc = to_score(r[7] if len(r) > 7 else "")
-        avail = (r[8] if len(r) > 8 else "").strip()
+        avail = re.sub(r"\s+", " ", (r[8] if len(r) > 8 else "")).strip()
         summary_en = (r[9] if len(r) > 9 else "").strip()
 
         gm = match_goldmine_ark(raw_name, gm_arks)
@@ -1500,7 +1519,8 @@ def main() -> int:
             active_skill_ids.add(sid)
 
     texts_summaries = (
-        [u.get("summaryEn", "") for u in units_merged]
+        [u.get("summaryBaseEn", u.get("summaryEn", "")) for u in units_merged]
+        + [u.get("summaryNicheEn", "") for u in units_merged]
         + [a.get("summaryEn", "") for a in arks_merged]
         + [item["title"] for item in reroll_raw]
         + [item["body"] for item in reroll_raw]
@@ -1578,39 +1598,52 @@ def main() -> int:
     bw_equips = bwiki_tw.get("equips", {})
 
     for u in units_merged:
-        u["summaryZh"] = translator.get(u.get("summaryEn", "")) or u.get("summaryEn", "")
+        base_en = u.pop("summaryBaseEn", None)
+        if base_en is None:
+            base_en = u.get("summaryEn", "")
+        niche_en = u.pop("summaryNicheEn", "")
+        base_zh = translator.get(base_en) or base_en
+        niche_zh = (translator.get(niche_en) or niche_en) if niche_en else ""
+        if base_zh and niche_zh and niche_zh not in base_zh:
+            u["summaryZh"] = f"{base_zh}\n【特化亮點】{niche_zh}"
+        else:
+            u["summaryZh"] = base_zh or niche_zh
         base_uid = u["id"].replace("_insight", "")
         bw_u = bw_units.get(base_uid)
         exact_unit_zh = exact_glossary_match(u, unit_map_zh)
         if exact_unit_zh:
             u["nameZh"] = ("【啟示】" if u.get("isInsight") else "") + exact_unit_zh
         if bw_u:
-            bw_uname = post_edit_zh(bw_u.get("nameZh") or "")
-            if not exact_unit_zh and bw_uname and has_cjk(bw_uname) and not has_kana(bw_uname):
+            bw_uname = pick_clean_zh(bw_u.get("nameZh"))
+            if not exact_unit_zh and bw_uname:
                 u["nameZh"] = ("【啟示】" if u.get("isInsight") else "") + bw_uname
             if bw_u.get("traits"):
                 for idx, t in enumerate(u.get("traits", [])):
                     if idx < len(bw_u["traits"]):
-                        if bw_u["traits"][idx].get("name"):
-                            t["name"] = bw_u["traits"][idx]["name"]
-                        if bw_u["traits"][idx].get("desc"):
-                            t["descZh"] = bw_u["traits"][idx]["desc"]
+                        bw_tn = pick_clean_zh(bw_u["traits"][idx].get("name"))
+                        bw_td = pick_clean_zh(bw_u["traits"][idx].get("desc"))
+                        if bw_tn:
+                            t["name"] = bw_tn
+                        if bw_td:
+                            t["descZh"] = bw_td
             if bw_u.get("attacks"):
                 for atk in u.get("attacks", []):
                     bw_atk = bw_u["attacks"].get(atk.get("slot"))
                     if bw_atk:
-                        if bw_atk.get("name"):
-                            atk["name"] = bw_atk["name"]
-                        if bw_atk.get("desc"):
-                            atk["descZh"] = bw_atk["desc"]
+                        bw_an = pick_clean_zh(bw_atk.get("name"))
+                        bw_ad = pick_clean_zh(bw_atk.get("desc"))
+                        if bw_an:
+                            atk["name"] = bw_an
+                        if bw_ad:
+                            atk["descZh"] = bw_ad
         for t in u.get("traits", []):
             if not t.get("descZh"):
                 t["descZh"] = translator.get(t.get("desc", "")) or t.get("desc", "")
             else:
                 t["descZh"] = post_edit_zh(t["descZh"])
-            cached_tn = translator.cache.get(t.get("name", ""), "")
-            if cached_tn and has_cjk(cached_tn) and not has_kana(cached_tn):
-                t["name"] = post_edit_zh(cached_tn)
+            cached_tn = pick_clean_zh(translator.cache.get(t.get("name", ""), ""))
+            if cached_tn:
+                t["name"] = cached_tn
             else:
                 t["name"] = post_edit_zh(t.get("name", ""))
         for atk in u.get("attacks", []):
@@ -1618,9 +1651,9 @@ def main() -> int:
                 atk["descZh"] = translator.get(atk.get("desc", "")) or atk.get("desc", "")
             else:
                 atk["descZh"] = post_edit_zh(atk["descZh"])
-            cached_an = translator.cache.get(atk.get("name", ""), "")
-            if cached_an and has_cjk(cached_an) and not has_kana(cached_an):
-                atk["name"] = post_edit_zh(cached_an)
+            cached_an = pick_clean_zh(translator.cache.get(atk.get("name", ""), ""))
+            if cached_an:
+                atk["name"] = cached_an
             else:
                 atk["name"] = post_edit_zh(atk.get("name", ""))
 
@@ -1631,15 +1664,15 @@ def main() -> int:
         if exact_ark_zh:
             a["nameZh"] = exact_ark_zh
         if bw_a:
-            bw_name = post_edit_zh(bw_a.get("nameZh") or "")
-            if not exact_ark_zh and bw_name and not has_kana(bw_name):
+            bw_name = pick_clean_zh(bw_a.get("nameZh"))
+            if not exact_ark_zh and bw_name:
                 a["nameZh"] = bw_name
-            elif not exact_ark_zh and not a.get("nameZh") and bw_name:
-                a["nameZh"] = bw_name
-            if bw_a.get("traitDescZh"):
-                a["traitDescZh"] = bw_a["traitDescZh"]
-            if a.get("arkSkill") and bw_a.get("arkSkillDescZh"):
-                a["arkSkill"]["descZh"] = bw_a["arkSkillDescZh"]
+            bw_td = pick_clean_zh(bw_a.get("traitDescZh"))
+            if bw_td:
+                a["traitDescZh"] = bw_td
+            bw_sd = pick_clean_zh(bw_a.get("arkSkillDescZh"))
+            if a.get("arkSkill") and bw_sd:
+                a["arkSkill"]["descZh"] = bw_sd
         if not a.get("traitDescZh"):
             a["traitDescZh"] = translator.get(a.get("traitDesc", "")) or a.get("traitDesc", "")
         if a.get("arkSkill") and not a["arkSkill"].get("descZh"):

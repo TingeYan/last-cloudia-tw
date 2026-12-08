@@ -33,6 +33,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+import zhconv
+
 from zh_rules import translate_desc_rule, translate_skill_name_rule
 
 ROOT_DIR = Path(__file__).resolve().parent.parent
@@ -218,13 +220,44 @@ TERM_CORRECTIONS: list[tuple[str, str]] = [
     ("最好的單位", "頂尖角色"),
     ("單位", "角色"),
     ("障礙", "護盾"),
+    # 修正機翻誤譯與名詞統一
+    ("汽車大梅蒂斯", "自動高階睿智 (Auto Grand Metis)"),
+    ("汽車超高級圈", "自動高階魔法陣"),
+    ("汽車前勇敢", "自動高階勇氣 (Auto Ex Brave)"),
+    ("汽車前堡", "自動高階堡壘 (Auto Ex Fort)"),
+    ("汽車前梅蒂斯", "自動高階睿智"),
+    ("汽車", "自動"),
+    ("前勇敢", "高階勇氣 (Ex Brave)"),
+    ("前堡", "高階堡壘 (Ex Fort)"),
+    ("防爆排水管", "高階汲取 (Ex Drain)"),
+    ("前排水管", "高階汲取 (Ex Drain)"),
+    ("輕微傷害", "光屬性傷害"),
+    ("使所採取的批評無效", "無效化受到的爆擊"),
+    ("採取的批評", "受到的爆擊"),
+    ("治療千兆增強", "治癒極階增幅"),
+    ("千兆增強", "極階增幅"),
+    ("千兆", "極階"),
+    ("大梅蒂斯", "大睿智"),
+    ("超高級魔法陣", "高階魔法陣"),
+    ("連續 ", "常駐 "),
+    ("持續加速", "常駐加速"),
+    ("火力連擊", "火屬性連擊"),
+    ("盟友", "我方隊友"),
+    ("生命值", "HP"),
+    ("特殊傷害", "超必殺傷害"),
+    ("特殊量表", "超必殺計量條"),
+    ("喪失行動能力的", "陣亡的"),
+    ("最愛之劍", "愛劍"),
+    ("衣服 ", "服裝 "),
+    ("Quantavirus 部署", "量子病毒展開"),
+    ("夏季炒作", "夏日狂熱"),
 ]
 
 
 def post_edit_zh(text: str) -> str:
     if not text:
         return ""
-    out = text
+    out = zhconv.convert(text, "zh-tw")
     for src, dst in TERM_CORRECTIONS:
         out = out.replace(src, dst)
     out = out.replace("乙太獎勵(AER) (AER)", "乙太獎勵 (AER)")
@@ -1447,15 +1480,23 @@ def main() -> int:
         for t in u.get("traits", []):
             if not t.get("descZh"):
                 t["descZh"] = translator.get(t.get("desc", "")) or t.get("desc", "")
+            else:
+                t["descZh"] = post_edit_zh(t["descZh"])
             cached_tn = translator.cache.get(t.get("name", ""), "")
             if cached_tn and has_cjk(cached_tn) and not has_kana(cached_tn):
-                t["name"] = cached_tn
+                t["name"] = post_edit_zh(cached_tn)
+            else:
+                t["name"] = post_edit_zh(t.get("name", ""))
         for atk in u.get("attacks", []):
             if not atk.get("descZh"):
                 atk["descZh"] = translator.get(atk.get("desc", "")) or atk.get("desc", "")
+            else:
+                atk["descZh"] = post_edit_zh(atk["descZh"])
             cached_an = translator.cache.get(atk.get("name", ""), "")
             if cached_an and has_cjk(cached_an) and not has_kana(cached_an):
-                atk["name"] = cached_an
+                atk["name"] = post_edit_zh(cached_an)
+            else:
+                atk["name"] = post_edit_zh(atk.get("name", ""))
 
     for a in arks_merged:
         a["summaryZh"] = translator.get(a.get("summaryEn", "")) or a.get("summaryEn", "")
@@ -1487,11 +1528,15 @@ def main() -> int:
             # 優先使用詞庫／快取（需確定含漢字且非日文）或結構化名稱規則轉換
             cached_n = translator.cache.get(sk["name"], "")
             if cached_n and has_cjk(cached_n) and not has_kana(cached_n):
-                sk["nameZh"] = cached_n
+                sk["nameZh"] = post_edit_zh(translate_skill_name_rule(cached_n) or cached_n)
             else:
-                sk["nameZh"] = translate_skill_name_rule(sk["name"])
+                sk["nameZh"] = post_edit_zh(translate_skill_name_rule(sk["name"]))
+        elif sk.get("nameZh"):
+            sk["nameZh"] = post_edit_zh(translate_skill_name_rule(sk["nameZh"]) or sk["nameZh"])
         if not sk.get("descZh"):
             sk["descZh"] = translator.get(sk.get("desc", "")) or sk.get("desc", "")
+        else:
+            sk["descZh"] = post_edit_zh(sk["descZh"])
 
     for eq in equips_norm:
         bw_e = bw_equips.get(eq["id"])

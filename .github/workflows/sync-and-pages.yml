@@ -37,10 +37,13 @@ jobs:
       - name: 檢出倉庫
         uses: actions/checkout@v4
 
-      - name: 設定 Python 3.12
+      - name: 設定 Python 3.12 與 zhconv
         uses: actions/setup-python@v5
         with:
           python-version: '3.12'
+
+      - name: 安裝繁簡轉換相依套件
+        run: pip install zhconv --quiet
 
       - name: 若勾選補譯則執行前120強角快速補譯
         if: github.event_name == 'workflow_dispatch' && inputs.fill_top_zh

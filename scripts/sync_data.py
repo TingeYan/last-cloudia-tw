@@ -1401,23 +1401,23 @@ def generate_unit_build_guide(
         if prefers_single:
             equip_tips.append("單武器流派：裝單一把本屬性頂級武器，飾品撐物理傷害上限或屬性增傷。")
         elif has_dw or any(r["enName"] == "Dual Wield" for r in recommended_skills):
-            equip_tips.append("二刀流：主手配本屬性神武；對高抗性關卡建議搭大聖堂乙太「無屬槍 (Trishula)」無視抗性。")
+            equip_tips.append("二刀流：主手配本屬性神武；對高抗性關卡建議搭榮光的卡爾迪納乙太「無屬槍 (Trishula)」無視抗性。")
         equip_tips.append(f"可裝備類型：{'、'.join(unit.get('equippablesZh') or ['依星盤'])}")
         recommended_arks = [
-            {"name": "破神大戰 / 建御雷 / 須佐之男 (UR)", "reason": "物理高上限與強力聖物主動技"},
-            {"name": "沙蟲 (SSR) / 飛空艇隆瓦利翁 (SSR)", "reason": "常駐可習得二刀流與榮耀之姿等核心技"},
+            {"name": "破神大戰 / 建御雷 / 素戔鳴 (UR)", "reason": "物理高上限與強力聖物主動技"},
+            {"name": "超沙獸的靈帝牙 (SSR) / 飛艇隆瓦里歐號 (SSR)", "reason": "常駐可習得二刀流與榮耀之姿等核心技"},
         ]
     elif is_mage:
         equip_tips.append("法師流派：裝備高 INT 雙杖或縮短詠唱時間之武器與飾品。")
         recommended_arks = [
-            {"name": "失落的馬格努斯神都 / 天照 (UR)", "reason": "大幅提升魔法傷害與上限"},
-            {"name": "魔法書／索拉里斯 / 隱藏財寶 (SSR/SR)", "reason": "補齊高階詠唱、MP 與屬性魔傷"},
+            {"name": "神都失落的瑪古奈斯 / 天照 (UR)", "reason": "大幅提升魔法傷害與上限"},
+            {"name": "空中要塞索拉利斯 / 秘寶瑪律邱羅登 (UR/SR)", "reason": "補齊高階詠唱、MP 與屬性魔傷"},
         ]
     else:
         equip_tips.append("輔助/坦克流派：優先堆疊生存減傷、異常抗性與 SCT 回復速度。")
         recommended_arks = [
-            {"name": "野獸的救贖 / 聖者行進 / 貝爾=德=歐格", "reason": "全隊減傷、回氣輔助與異常防護"},
-            {"name": "大天使的微笑 / 魔導士的祈禱 (SSR/SR)", "reason": "強化補量、MP 續戰與救場能力"},
+            {"name": "祓獸的巫女 / 天聖女的凱旋 / 貝爾奧格", "reason": "全隊減傷、回氣輔助與異常防護"},
+            {"name": "大天使的微笑 / 少女的祈禱 (SSR/SR)", "reason": "強化補量、MP 續戰與救場能力"},
         ]
 
     return {
@@ -1496,7 +1496,7 @@ def build_curated_guides() -> dict[str, Any]:
             },
             {
                 "title": "新手必抽／必練常駐聖物推薦",
-                "summary": "SSR【沙蟲 (Sandwyrm)】學二刀流；SSR【大聖堂卡爾迪納】乙太獎勵無屬槍無視抗性；SSR【海盜船雷格尼斯】學海盜饗宴（過波回滿特技）；SSR【飛空艇隆瓦利翁】學榮耀之姿。",
+                "summary": "SSR【超沙獸的靈帝牙 (Sandwyrm)】學二刀流；SSR【榮光的卡爾迪納】乙太獎勵無屬槍無視抗性；SSR【海盜船雷古尼斯號】學海盜饗宴（過波回滿特技）；SSR【飛艇隆瓦里歐號】學榮耀之姿。",
                 "tags": ["SSR聖物", "必學神技"],
             },
             {

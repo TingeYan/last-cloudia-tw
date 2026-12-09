@@ -30,7 +30,10 @@
 
 ### 手動執行資料同步
 ```powershell
-# 預設帶翻譯時間預算執行完整同步（需安裝 Python 3.12+ 與 zhconv）
+# 啟用 Gemini AI 自動精譯機器人執行完整同步（推薦，需先申請 Google AI Studio 免費金鑰）
+$env:GEMINI_API_KEY="你的_GEMINI_API_KEY"; python scripts/sync_data.py
+
+# 預設無金鑰時自動降級使用免費翻譯端點（需安裝 Python 3.12+ 與 zhconv）
 python scripts/sync_data.py
 
 # 僅使用本地規則引擎與快取快速重建 data/*.json（跳過外部翻譯 API 等待）
@@ -38,7 +41,7 @@ $env:ZH_TRANSLATE_BUDGET_SEC="0"; python scripts/sync_data.py
 ```
 
 ## 自動化排程與檔案結構
-- **GitHub Actions（`.github/workflows/sync-and-pages.yml`）**：每天台灣時間凌晨 04:00（UTC 20:00）自動執行 `scripts/sync_data.py` 更新 `data/` 並自動部署至 GitHub Pages；亦支援手動觸發 `workflow_dispatch`。
+- **GitHub Actions（`.github/workflows/sync-and-pages.yml`）**：每天台灣時間凌晨 04:00（UTC 20:00）自動執行 `scripts/sync_data.py` 更新 `data/` 並自動部署至 GitHub Pages；亦支援手動觸發 `workflow_dispatch`。若於倉庫 Settings → Secrets and variables → Actions 新增 `GEMINI_API_KEY`，排程機器人將自動切換為 Gemini AI（預設 `gemini-3.5-flash-lite`）進行遊戲術語級繁中精譯。
 - **主要檔案**：
   - `scripts/sync_data.py`：主資料抓取、試算表合併、翻譯管線與推薦配裝產生器
   - `scripts/zh_rules.py`：繁體中文技能名稱／效果本地規則轉換引擎

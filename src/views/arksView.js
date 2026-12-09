@@ -5,7 +5,8 @@ import {
   renderAvatar,
   rarityBadgeClass,
   formatScore,
-  openModal
+  openModal,
+  buildTranslatePortalUrl
 } from '../utils.js';
 
 const ARK_MODES = [
@@ -89,6 +90,13 @@ export function showArkDetail(db, arkId) {
           }).join('') || '<tr><td colspan="4">無可習得技能</td></tr>'}
         </tbody>
       </table>
+    </div>
+
+    <div class="modal-ext-links">
+      <span class="card-sub">🌐 即時外部聖物評價：</span>
+      <a class="btn btn-outline btn-sm" href="${escapeHtml(buildTranslatePortalUrl('https://altema.jp/lastcloudia/', 'ja'))}" target="_blank" rel="noopener noreferrer">Altema 繁中版 ↗</a>
+      <a class="btn btn-outline btn-sm" href="${escapeHtml(buildTranslatePortalUrl('https://gamerch.com/lastcloudia/', 'ja'))}" target="_blank" rel="noopener noreferrer">Gamerch 繁中版 ↗</a>
+      <a class="btn btn-outline btn-sm" href="https://www.lastcloudia-goldmine.com/" target="_blank" rel="noopener noreferrer">Goldmine 原文 ↗</a>
     </div>
   `;
 

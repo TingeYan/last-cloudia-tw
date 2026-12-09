@@ -47,9 +47,13 @@ jobs:
 
       - name: 若勾選補譯則執行前120強角快速補譯
         if: github.event_name == 'workflow_dispatch' && inputs.fill_top_zh
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
         run: python scripts/translate_top_units.py
 
       - name: 執行資料與強度榜同步腳本
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
         run: python scripts/sync_data.py
 
       - name: 若資料有更新則自動提交回 main

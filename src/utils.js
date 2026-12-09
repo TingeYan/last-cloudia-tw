@@ -107,3 +107,42 @@ export function closeModal() {
   if (bodyEl) bodyEl.innerHTML = '';
   document.body.style.overflow = '';
 }
+
+export function buildTranslatePortalUrl(targetUrl, sourceLang = 'ja') {
+  return `https://translate.google.com/translate?sl=${encodeURIComponent(sourceLang)}&tl=zh-TW&u=${encodeURIComponent(targetUrl)}`;
+}
+
+export const LIVE_WIKI_PORTALS = [
+  {
+    id: 'altema',
+    icon: '🏆',
+    title: 'Altema 日版攻略 Wiki',
+    sub: '最新評分與聯動排行（繁中翻譯版）',
+    url: 'https://altema.jp/lastcloudia/',
+    lang: 'ja'
+  },
+  {
+    id: 'cloudfree',
+    icon: '📊',
+    title: 'ラスクラデータ保管庫',
+    sub: '實測 DPS／公會戰防衛解析（繁中翻譯版）',
+    url: 'https://cf163808.cloudfree.jp/',
+    lang: 'ja'
+  },
+  {
+    id: 'gamerch',
+    icon: '📖',
+    title: 'Gamerch 攻略 Wiki',
+    sub: '活動關卡與隱藏要素（繁中翻譯版）',
+    url: 'https://gamerch.com/lastcloudia/',
+    lang: 'ja'
+  },
+  {
+    id: 'official',
+    icon: '📰',
+    title: 'Last Cloudia 官方公告',
+    sub: '版本更新與新角情報（繁中翻譯版）',
+    url: 'https://www.lastcloudia.com/en/news/',
+    lang: 'en'
+  }
+];

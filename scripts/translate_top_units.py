@@ -4,18 +4,13 @@
 from __future__ import annotations
 
 import json
+import os
 import re
-import time
-import urllib.error
-import urllib.parse
-import urllib.request
-from pathlib import Path
 
-from sync_data import DATA_DIR, USER_AGENT, ZH_CACHE_PATH, atomic_write_json, post_edit_zh
+from sync_data import DATA_DIR, ZH_CACHE_PATH, BatchTranslator
 from zh_rules import translate_desc_rule, translate_skill_name_rule
 
 TOP_N_UNITS = 120
-MAX_SECONDS = 90
 
 
 def has_cjk(text: str) -> bool:
@@ -23,10 +18,11 @@ def has_cjk(text: str) -> bool:
 
 
 def main() -> int:
+    os.environ.setdefault("ZH_TRANSLATE_BUDGET_SEC", "90")
     units = json.loads((DATA_DIR / "units.json").read_text("utf-8"))
     skills = {s["id"]: s for s in json.loads((DATA_DIR / "skills.json").read_text("utf-8"))}
     bwiki = json.loads((DATA_DIR / "bwiki_tw.json").read_text("utf-8"))
-    cache: dict[str, str] = json.loads(ZH_CACHE_PATH.read_text("utf-8"))
+    translator = BatchTranslator(ZH_CACHE_PATH)
 
     bw_units = bwiki.get("units", {})
     bw_skills = bwiki.get("skills", {})
@@ -38,7 +34,7 @@ def main() -> int:
         t = (raw or "").strip()
         if not t or t in seen or has_cjk(t):
             return
-        if t in cache and has_cjk(cache[t]):
+        if t in translator.cache and has_cjk(translator.cache[t]):
             return
         if is_name and translate_skill_name_rule(t):
             return
@@ -64,66 +60,8 @@ def main() -> int:
                 enqueue(sk.get("desc", ""), is_name=False)
 
     print(f"前 {TOP_N_UNITS} 名熱門角色尚缺繁中項目：{len(needed)} 條", flush=True)
-    if not needed:
-        return 0
-
-    batches: list[list[str]] = []
-    cur: list[str] = []
-    cur_len = 0
-    for t in needed:
-        safe = t[:700].replace("\n", " ")
-        if cur and (cur_len + len(safe) > 2800 or len(cur) >= 22):
-            batches.append(cur)
-            cur = []
-            cur_len = 0
-        cur.append(t)
-        cur_len += len(safe) + 12
-    if cur:
-        batches.append(cur)
-
-    print(f"拆分為 {len(batches)} 批進行高速翻譯（限時 {MAX_SECONDS} 秒內安全完成）...", flush=True)
-    start_ts = time.monotonic()
-    done_items = 0
-
-    for b_idx, items in enumerate(batches):
-        if time.monotonic() - start_ts > MAX_SECONDS:
-            print("已達安全時間上限，保存現有進度並結束。", flush=True)
-            break
-
-        joined = "\n".join(f"[[{idx}]] {txt[:700].replace(chr(10), ' ')}" for idx, txt in enumerate(items))
-        body = urllib.parse.urlencode({"client": "gtx", "sl": "en", "tl": "zh-TW", "dt": "t", "q": joined}).encode("utf-8")
-        try:
-            req = urllib.request.Request(
-                "https://translate.googleapis.com/translate_a/single",
-                data=body,
-                headers={"User-Agent": USER_AGENT, "Content-Type": "application/x-www-form-urlencoded"},
-            )
-            with urllib.request.urlopen(req, timeout=8) as resp:
-                parsed = json.loads(resp.read().decode("utf-8", errors="ignore"))
-            full = "".join(seg[0] for seg in parsed[0] if seg and seg[0])
-            matches = list(re.finditer(r"\[\[\s*(\d+)\s*\]\]", full))
-            if len(matches) == len(items):
-                for i, m in enumerate(matches):
-                    idx = int(m.group(1))
-                    st = m.end()
-                    ed = matches[i + 1].start() if i + 1 < len(matches) else len(full)
-                    zh = post_edit_zh(full[st:ed].strip())
-                    if 0 <= idx < len(items) and zh:
-                        cache[items[idx]] = zh
-                        done_items += 1
-        except urllib.error.HTTPError as he:
-            if he.code == 429:
-                print(f"遭遇 429 限流，保存已翻譯之 {done_items} 條並停止。", flush=True)
-                break
-        except Exception:
-            pass
-
-        if (b_idx + 1) % 10 == 0:
-            atomic_write_json(ZH_CACHE_PATH, cache)
-        time.sleep(0.22)
-
-    atomic_write_json(ZH_CACHE_PATH, cache)
-    print(f"補譯結束：本次新增 {done_items} 條，zh_cache 共 {len(cache)} 條。", flush=True)
+    if needed:
+        translator.translate_missing(needed, f"前 {TOP_N_UNITS} 熱門角色缺口")
     return 0
 
 

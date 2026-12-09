@@ -6,7 +6,8 @@ import {
   attrBadgeClass,
   tierBadgeClass,
   formatScore,
-  openModal
+  openModal,
+  buildTranslatePortalUrl
 } from '../utils.js';
 
 const SORT_MODES = [
@@ -177,6 +178,13 @@ export function showUnitWikiModal(db, unitId) {
         `).join('')}
       </div>
     ` : ''}
+
+    <div class="modal-ext-links">
+      <span class="card-sub">🌐 即時外部評測與數據：</span>
+      <a class="btn btn-outline btn-sm" href="${escapeHtml(buildTranslatePortalUrl('https://altema.jp/lastcloudia/', 'ja'))}" target="_blank" rel="noopener noreferrer">Altema 繁中版 ↗</a>
+      <a class="btn btn-outline btn-sm" href="${escapeHtml(buildTranslatePortalUrl('https://cf163808.cloudfree.jp/', 'ja'))}" target="_blank" rel="noopener noreferrer">數據保管庫 繁中版 ↗</a>
+      <a class="btn btn-outline btn-sm" href="https://www.lastcloudia-goldmine.com/" target="_blank" rel="noopener noreferrer">Goldmine 原文 ↗</a>
+    </div>
   `;
 
   openModal(formatDisplayName(u), html);

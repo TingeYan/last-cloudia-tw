@@ -2,6 +2,17 @@
 
 本文件記錄《最後的克勞迪亞（Last Cloudia）》繁中攻略強度榜 PWA 之版本更新與資料管線變更。
 
+## [v2.3.0] - 2026-12-09
+
+### 🤖 Gemini AI 自動翻譯機器人＋一線活攻略傳送門
+- **升級後端翻譯機器人（`scripts/sync_data.py`、`scripts/translate_top_units.py`、`.github/workflows/sync-and-pages.yml`）**：
+  - `BatchTranslator` 新增原生 **Gemini API（預設 `gemini-3.5-flash-lite`）** 批次 JSON 精譯引擎，注入《最後的克勞迪亞》專屬台灣繁中術語詞庫與「里／台」字形保護，並透過 `x-goog-api-key` Header 安全傳遞金鑰。
+  - 若環境變數／GitHub Secret 未設定 `GEMINI_API_KEY` 或金鑰無效，自動安全降級回原免費翻譯端點；`translate_top_units.py` 改為共用 `BatchTranslator` 消除重複連線邏輯。
+- **外站整頁即時繁中翻譯傳送門（`src/utils.js`、`guidesView.js`、`unitsView.js`、`arksView.js`、`styles/main.css`）**：
+  - 攻略分頁頂部新增 **「🌐 一線活攻略站・整頁即時繁中傳送門」**，一鍵以 Google 整頁繁中翻譯開啟 Altema、ラスクラデータ保管庫（DPS／公會戰防衛）、Gamerch 與官方公告，免除死文章維護與爬蟲阻擋。
+  - 角色與聖物詳情彈窗底部新增即時外部評測連結列（Altema 繁中版／數據保管庫繁中版／Gamerch 繁中版／Goldmine 原文）。
+- **PWA 快取更新**：`sw.js` 快取版本升至 `lc-guide-v13`。
+
 ## [v2.2.0] - 2026-12-08
 
 ### 📱 行動端 UI / UX 全面重構與零溢出優化

@@ -1,4 +1,12 @@
-import { escapeHtml, formatDisplayName, renderAvatar, formatScore, attrBadgeClass } from '../utils.js';
+import {
+  escapeHtml,
+  formatDisplayName,
+  renderAvatar,
+  formatScore,
+  attrBadgeClass,
+  buildTranslatePortalUrl,
+  LIVE_WIKI_PORTALS
+} from '../utils.js';
 import { showUnitWikiModal } from './unitsView.js';
 import { showArkDetail } from './arksView.js';
 
@@ -27,6 +35,24 @@ export function renderGuidesView(container, ctx) {
     .slice(0, 8);
 
   container.innerHTML = `
+    <section class="portal-panel" aria-label="外站整頁即時繁中翻譯傳送門">
+      <div class="portal-head">
+        <strong>🌐 一線活攻略站・整頁即時繁中傳送門</strong>
+        <span class="card-sub">免爬蟲、免維護，點擊即以 Google 整頁繁中翻譯瀏覽最新日／英原站</span>
+      </div>
+      <div class="portal-grid">
+        ${LIVE_WIKI_PORTALS.map((p) => `
+          <a class="portal-link" href="${escapeHtml(buildTranslatePortalUrl(p.url, p.lang))}" target="_blank" rel="noopener noreferrer">
+            <span class="portal-icon" aria-hidden="true">${p.icon}</span>
+            <span class="portal-info">
+              <span class="portal-title">${escapeHtml(p.title)} ↗</span>
+              <span class="portal-sub">${escapeHtml(p.sub)}</span>
+            </span>
+          </a>
+        `).join('')}
+      </div>
+    </section>
+
     <div class="guide-tabs" id="g-tabs">
       <button type="button" class="chip ${ui.subTab === 'reroll' ? 'is-active' : ''}" data-sub="reroll">🌟 首抽推薦榜 (Reroll)</button>
       <button type="button" class="chip ${ui.subTab === 'starter' ? 'is-active' : ''}" data-sub="starter">📘 新手開局與刷關攻略</button>

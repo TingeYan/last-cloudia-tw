@@ -453,7 +453,7 @@ def rule_translate_skill(text: str, allow_partial: bool = False) -> str | None:
 
 
 class BatchTranslator:
-    """帶本地快取、429 熔斷與規則直譯的繁體中文翻譯器。"""
+    """帶本地快取、Gemini AI 翻譯引擎（自動降級免費端點）、429 熔斷與規則直譯的繁體中文翻譯器。"""
 
     def __init__(self, cache_path: Path) -> None:
         self.cache_path = cache_path
@@ -461,6 +461,11 @@ class BatchTranslator:
         self.lock = threading.Lock()
         self.dirty = False
         self.rate_limited = False
+        self.gemini_api_key = os.environ.get("GEMINI_API_KEY", "").strip()
+        self.gemini_model = os.environ.get("GEMINI_MODEL", "gemini-3.5-flash-lite").strip() or "gemini-3.5-flash-lite"
+        self.use_gemini = bool(self.gemini_api_key)
+        engine_label = f"Gemini AI ({self.gemini_model})" if self.use_gemini else "Google 免費端點（未設定 GEMINI_API_KEY，使用備援）"
+        print(f"  [翻譯引擎] {engine_label}", flush=True)
         # 全程翻譯時間預算（可由環境變數覆寫）；超時即存檔收工，下次排程接續，不再以固定批次數硬截斷
         budget = int(os.environ.get("ZH_TRANSLATE_BUDGET_SEC", "900"))
         self.deadline = time.monotonic() + budget
@@ -506,12 +511,15 @@ class BatchTranslator:
             print(f"  [翻譯快取命中] {label}：0 筆待翻", flush=True)
             return
 
+        max_items = 20 if self.use_gemini else 15
+        max_chars = 2800 if self.use_gemini else 2200
+        max_len = 1400 if self.use_gemini else 700
         batches: list[list[tuple[str, str]]] = []
         cur: list[tuple[str, str]] = []
         cur_chars = 0
         for t in unique_needed:
-            safe_t = t[:700]
-            if cur and (cur_chars + len(safe_t) > 2200 or len(cur) >= 15):
+            safe_t = t[:max_len]
+            if cur and (cur_chars + len(safe_t) > max_chars or len(cur) >= max_items):
                 batches.append(cur)
                 cur = []
                 cur_chars = 0
@@ -528,51 +536,106 @@ class BatchTranslator:
             if time.monotonic() > self.deadline:
                 print("    [時間預算用盡] 已存檔，剩餘項目留待下次同步接續翻譯", flush=True)
                 break
-            payload_lines = [f"[[{idx}]] {safe_txt.replace(chr(10), ' ')}" for idx, (_, safe_txt) in enumerate(items)]
-            joined = "\n".join(payload_lines)
-            body = urllib.parse.urlencode({"client": "gtx", "sl": "en", "tl": "zh-TW", "dt": "t", "q": joined}).encode("utf-8")
-            try:
-                parsed = self._post_with_backoff(body)
-                if parsed is None:
-                    break
-                translated_full = "".join(seg[0] for seg in parsed[0] if seg and seg[0])
-                matches = list(re.finditer(r"\[\[\s*(\d+)\s*\]\]", translated_full))
-                if len(matches) == len(items):
-                    for i, m in enumerate(matches):
-                        idx = int(m.group(1))
-                        start = m.end()
-                        end = matches[i + 1].start() if i + 1 < len(matches) else len(translated_full)
-                        seg_zh = post_edit_zh(translated_full[start:end].strip())
-                        if 0 <= idx < len(items) and seg_zh:
-                            self.cache[items[idx][0]] = seg_zh
-                            self.dirty = True
-            except Exception:
-                pass
+            translated_map = self._translate_batch(items)
+            if translated_map is None:
+                break
+            for orig_txt, seg_zh in translated_map.items():
+                if seg_zh:
+                    self.cache[orig_txt] = seg_zh
+                    self.dirty = True
             if (b_idx + 1) % 8 == 0:
                 self.save()
-            time.sleep(0.5)
+            time.sleep(4.2 if self.use_gemini else 0.5)
 
         self.save()
         print(f"  [翻譯結束] {label}：目前快取共 {len(self.cache)} 筆", flush=True)
 
-    def _post_with_backoff(self, body: bytes) -> Any | None:
+    def _translate_batch(self, items: list[tuple[str, str]]) -> dict[str, str] | None:
+        if self.use_gemini:
+            res = self._translate_batch_gemini(items)
+            if res is not None:
+                return res
+            if self.rate_limited:
+                return None
+        return self._translate_batch_google(items)
+
+    def _translate_batch_gemini(self, items: list[tuple[str, str]]) -> dict[str, str] | None:
+        endpoint = f"https://generativelanguage.googleapis.com/v1beta/models/{self.gemini_model}:generateContent"
+        system_prompt = (
+            "你是手遊《最後的克勞迪亞（Last Cloudia）》繁體中文（台灣）本地化譯者。"
+            "請將輸入的 JSON 字串陣列逐項精準翻譯為自然流暢的台灣繁體中文，回傳完全等長的 JSON 字串陣列。"
+            "術語規則：Ark=聖物、AER=乙太獎勵 (AER)、Dual Wield/DW=二刀流、Single Wield/SW=單持、"
+            "DoH=英雄降臨祭、Ability Board=星盤、Earth=樹屬性、Dark=闇屬性、Break=破防、Super Armor=霸體、"
+            "Special=超必殺技、Flinch=退縮；保留 HP/MP/STR/DEF/INT/MND/SCT/SC/PDPS/MDPS/PvE/PvP/GVG；"
+            "保護「里／台」字形（里維、瓦爾基里、舞台、斷頭台）絕不寫為「裡／臺」。"
+        )
+        payload = json.dumps(
+            {
+                "systemInstruction": {"parts": [{"text": system_prompt}]},
+                "contents": [{"role": "user", "parts": [{"text": json.dumps([s for _, s in items], ensure_ascii=False)}]}],
+                "generationConfig": {"temperature": 0.1, "responseMimeType": "application/json"},
+            },
+            ensure_ascii=False,
+        ).encode("utf-8")
+        headers = {"User-Agent": USER_AGENT, "Content-Type": "application/json", "x-goog-api-key": self.gemini_api_key}
+        parsed = self._request_with_backoff(endpoint, payload, headers, timeout=25)
+        if parsed is None:
+            return None
+        if isinstance(parsed, dict) and parsed.get("_auth_error"):
+            print("    [降級] Gemini API 金鑰無效或無權限，自動改用免費備援端點", flush=True)
+            self.use_gemini = False
+            return {}
+        try:
+            text_out = parsed["candidates"][0]["content"]["parts"][0]["text"]
+            arr = json.loads(text_out)
+            if isinstance(arr, list) and len(arr) == len(items):
+                return {items[i][0]: post_edit_zh(str(arr[i]).strip()) for i in range(len(items)) if str(arr[i]).strip()}
+        except Exception:
+            pass
+        return {}
+
+    def _translate_batch_google(self, items: list[tuple[str, str]]) -> dict[str, str] | None:
+        payload_lines = [f"[[{idx}]] {safe_txt.replace(chr(10), ' ')}" for idx, (_, safe_txt) in enumerate(items)]
+        joined = "\n".join(payload_lines)
+        body = urllib.parse.urlencode({"client": "gtx", "sl": "en", "tl": "zh-TW", "dt": "t", "q": joined}).encode("utf-8")
+        headers = {"User-Agent": USER_AGENT, "Content-Type": "application/x-www-form-urlencoded"}
+        parsed = self._request_with_backoff("https://translate.googleapis.com/translate_a/single", body, headers, timeout=10)
+        if parsed is None:
+            return None
+        out: dict[str, str] = {}
+        try:
+            translated_full = "".join(seg[0] for seg in parsed[0] if seg and seg[0])
+            matches = list(re.finditer(r"\[\[\s*(\d+)\s*\]\]", translated_full))
+            if len(matches) == len(items):
+                for i, m in enumerate(matches):
+                    idx = int(m.group(1))
+                    start = m.end()
+                    end = matches[i + 1].start() if i + 1 < len(matches) else len(translated_full)
+                    seg_zh = post_edit_zh(translated_full[start:end].strip())
+                    if 0 <= idx < len(items) and seg_zh:
+                        out[items[idx][0]] = seg_zh
+        except Exception:
+            pass
+        return out
+
+    def _request_with_backoff(self, url: str, body: bytes, headers: dict[str, str], timeout: int = 15) -> Any | None:
         """呼叫翻譯端點；遇 429 以遞增等待重試，仍被限流則熔斷（回傳 None），絕不硬闖。"""
         for wait_sec in (0, 20, 60):
             if wait_sec:
                 time.sleep(wait_sec)
             try:
-                req = urllib.request.Request(
-                    "https://translate.googleapis.com/translate_a/single",
-                    data=body,
-                    headers={"User-Agent": USER_AGENT, "Content-Type": "application/x-www-form-urlencoded"},
-                )
-                with urllib.request.urlopen(req, timeout=10) as resp:
+                req = urllib.request.Request(url, data=body, headers=headers)
+                with urllib.request.urlopen(req, timeout=timeout) as resp:
                     return json.loads(resp.read().decode("utf-8", errors="ignore"))
             except urllib.error.HTTPError as he:
+                if he.code in (401, 403) and "generativelanguage" in url:
+                    return {"_auth_error": True}
                 if he.code != 429:
-                    return [[]]  # 非限流錯誤：略過此批，不熔斷
+                    if "generativelanguage" in url:
+                        print(f"    [Gemini HTTP {he.code}] 請求失敗，本批改用備援端點", flush=True)
+                    return {}
             except Exception:
-                return [[]]
+                return {}
         self.rate_limited = True
         print(f"    [熔斷] 持續 429 限流，已保存快取 {len(self.cache)} 筆，剩餘項目留待下次同步", flush=True)
         return None

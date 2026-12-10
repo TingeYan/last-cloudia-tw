@@ -1489,9 +1489,9 @@ def parse_reroll_guide(rows: list[list[str]]) -> list[dict[str, str]]:
 def build_curated_guides() -> dict[str, Any]:
     return {
         "latestNotice": {
-            "badge": "12/10 聖誕改版搶先看",
-            "title": "聖想的傑克斯 ＆ LR「聖夜的幻想」登場預告",
-            "updatedAt": "2026-12-10 15:00～18:00 (CST) 維護後實裝",
+            "badge": "12/10 聖誕改版已實裝",
+            "title": "聖想的傑克斯 ＆ LR「聖夜的幻想」登場！",
+            "updatedAt": "2026-12-10 18:00 (CST) 維護後已實裝",
             "note": "Goldmine 圖鑑預計於遊戲開機解包後收錄完整數值與星盤，屆時將自動同步進角色／聖物分頁。",
             "highlights": [
                 {

@@ -2,6 +2,7 @@ name: JP・官方情報每 2 小時檢查
 
 # 輕量新聞檢查：只抓官方日文／英文 news、Gamerch 的最新標題，
 # PAT 驗證 2026-12-10：經 fine-grained PAT（Contents + Workflows）由 API 更新。
+# 2026-12-10 16:37 乾淨重推：僅改註解，強制 GitHub 重新註冊排程（cron 與其餘內容不變）。
 # 寫入 data/jp_news.json 並更新 data/guides.json 的 jpPosts。
 # 不跑完整同步（scripts/sync_data.py 仍每天 04:23 TW 跑一次，翻譯預算
 # 900 秒、Gemini 429 風險高，不適合每 2 小時跑）。

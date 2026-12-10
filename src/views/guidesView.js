@@ -16,6 +16,7 @@ export function renderGuidesView(container, ctx) {
   const guides = db.guides || {};
   const curated = guides.curated || {};
   const reroll = guides.rerollGuide || [];
+  const latestNotice = curated.latestNotice || null;
 
   // 自動整理首抽推薦角色（常駐與降臨祭 PvE >= 9.4 前 12 名）與必搶常駐 SSR 聖物
   const topRerollUnits = db.units
@@ -52,6 +53,39 @@ export function renderGuidesView(container, ctx) {
         `).join('')}
       </div>
     </section>
+
+    ${latestNotice ? `
+      <details class="portal-panel notice-panel" open>
+        <summary class="notice-summary">
+          <div class="notice-summary-main">
+            <span class="badge badge-tier-0">${escapeHtml(latestNotice.badge || '最新情報')}</span>
+            <strong>${escapeHtml(latestNotice.title || '')}</strong>
+          </div>
+          <span class="notice-toggle-hint">收合／展開</span>
+        </summary>
+        <div class="notice-body">
+          ${latestNotice.updatedAt ? `<div class="card-sub" style="margin-bottom:8px;">🕒 ${escapeHtml(latestNotice.updatedAt)}</div>` : ''}
+          <div class="notice-items">
+            ${(latestNotice.highlights || []).map((h) => `
+              <div class="notice-item">
+                <div class="skill-row-title">${escapeHtml(h.label)}</div>
+                <div class="skill-row-desc">${escapeHtml(h.detail)}</div>
+              </div>
+            `).join('')}
+          </div>
+          ${latestNotice.note ? `<p class="card-sub" style="margin:8px 0 0;">⚠️ ${escapeHtml(latestNotice.note)}</p>` : ''}
+          ${(latestNotice.links || []).length ? `
+            <div class="notice-links">
+              ${latestNotice.links.map((lk) => `
+                <a class="btn btn-outline btn-sm" href="${escapeHtml(lk.url)}" target="_blank" rel="noopener noreferrer">
+                  ${escapeHtml(lk.label)}
+                </a>
+              `).join('')}
+            </div>
+          ` : ''}
+        </div>
+      </details>
+    ` : ''}
 
     <div class="guide-tabs" id="g-tabs">
       <button type="button" class="chip ${ui.subTab === 'reroll' ? 'is-active' : ''}" data-sub="reroll">🌟 首抽推薦榜 (Reroll)</button>

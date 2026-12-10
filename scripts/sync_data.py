@@ -1488,6 +1488,30 @@ def parse_reroll_guide(rows: list[list[str]]) -> list[dict[str, str]]:
 
 def build_curated_guides() -> dict[str, Any]:
     return {
+        "latestNotice": {
+            "badge": "12/10 聖誕改版搶先看",
+            "title": "聖想的傑克斯 ＆ LR「聖夜的幻想」登場預告",
+            "updatedAt": "2026-12-10 15:00～18:00 (CST) 維護後實裝",
+            "note": "Goldmine 圖鑑預計於遊戲開機解包後收錄完整數值與星盤，屆時將自動同步進角色／聖物分頁。",
+            "highlights": [
+                {
+                    "label": "新角色：聖想的傑克斯（期間限定・光屬性單刀劍）",
+                    "detail": "光屬性 Break 兼全隊光屬光環輔（CV：逢坂良太）。單刀裝備時光屬傷 +40%、上限 +12 萬；4 名光特技隊友＋Break 狀態下全隊光傷最高 +60%、上限 +23 萬（魅力 18 萬＋魂 5 萬），極適配龍王阿爾克與神託真騎聖亞克。",
+                },
+                {
+                    "label": "新 LR 聖物：聖夜的幻想",
+                    "detail": "特性含炎／雷／光上限 +5,000、Break 敵人上限 +20,000、人類 3 人以上 Boss 減傷 -25% 與開場隊友 Break +50%；可學「遠距離攻擊界限突破」「破防增幅II」「光驅動界限突破」「雙璧之誓」，乙太 100% 獎勵為法師衣「冬華衣ロゼリア」。",
+                },
+                {
+                    "label": "神域開眼＆免費福利",
+                    "detail": "「扎伊庫斯」開放神域開眼與真證強化（5000 免費水晶必得 Lv120）；登入送「★復刻聖夜的兌換券」（往期 5 位聖夜角／5 張聖夜聖物任選 1）及免費 150 連抽，克雷斯特持有上限由 200 提升至 400。",
+                },
+            ],
+            "links": [
+                {"label": "巴哈 10499：新角／聖物完整技能情報 ↗", "url": "https://forum.gamer.com.tw/C.php?bsn=35735&snA=10499"},
+                {"label": "巴哈 10498：12/10 官方維護更新公告 ↗", "url": "https://forum.gamer.com.tw/C.php?bsn=35735&snA=10498"},
+            ],
+        },
         "starterChecklist": [
             {
                 "title": "開局核心觀念：SSR/UR 聖物優先度高於一般常駐角色",
@@ -1824,8 +1848,9 @@ def main() -> int:
         g_posts = fetch_baha_posts(BAHA_GUIDE_URL, "攻略心得", limit=15)
         i_posts = fetch_baha_posts(BAHA_INFO_URL, "官方情報", limit=8)
         f_posts = fetch_baha_posts(BAHA_FORUM_URL, "熱門討論", limit=10)
+        latest_info = [p for p in i_posts if not p.get("sticky")][:4]
         seen_urls: set[str] = set()
-        for p in g_posts + i_posts + f_posts:
+        for p in latest_info + g_posts + i_posts + f_posts:
             k = p["url"].split("&tnum=")[0]
             if k not in seen_urls:
                 seen_urls.add(k)

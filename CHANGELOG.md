@@ -2,6 +2,18 @@
 
 本文件記錄《最後的克勞迪亞（Last Cloudia）》繁中攻略強度榜 PWA 之版本更新與資料管線變更。
 
+## [v2.3.3] - 2026-12-10
+
+### 📰 日版官方與 wiki 情報每 2 小時自動檢查（GitHub Actions 自行提交）
+- **新增輕量情報檢查腳本（`scripts/check_jp_news.py`）**：
+  - 標準函式庫限定、無外部依賴，每 2 小時檢查官方英文 news（`lastcloudia.com/en/news/`）、官方日文 news（`lastcloudia.com/news/`）、Altema 速報與 Gamerch 首頁，只取標題／連結／日期（原文，不翻譯），每來源最多 10 篇、總數最多 20 篇，寫入 `data/jp_news.json` 並同步進 `data/guides.json` 的 `jpPosts`／`jpSources`（保留既有 `rerollGuide`／`bahaPosts`／`curated`）。
+  - 每來源獨立容錯：失敗或空白時標記 `error`／`empty`、不中斷整次執行；全部來源都無文章時保留舊 `jpPosts`、不清空。ラスクラデータ保管庫是 DPS 數據站、不是新聞站，故不列入；官方 WP REST API 實測回 HTTP 403，故不使用。
+  - 支援 `--dry-run`（只印出、不寫檔）與 `--data-dir`。
+- **新增排程（`.github/workflows/news-check.yml`）**：
+  - 每天台灣時間 08:00–22:00 每 2 小時（UTC cron `0 0,2,4,6,8,10,12,14 * * *`）執行 `check_jp_news.py`，有差異才以 `github-actions[bot]` commit `data/jp_news.json` 與 `data/guides.json` 回 main；無變動不推空 commit。亦支援手動觸發 `workflow_dispatch`。
+  - 本 workflow 不部署 Pages，push 到 main 後由 `sync-and-pages.yml` 的 push 觸發負責部署；完整資料同步（`sync_data.py`）仍維持每天 04:00 跑一次。
+- **已知限制**：Altema 速報頁面偏舊、Gamerch 首頁多為舊文，兩者僅供補充；官方英文 news 為 JS 渲染、純 HTML 抓不到文章，Altema 實測回 HTTP 403；新角色完整數值仍需等維護結束、Goldmine 解包後才有。
+
 ## [v2.3.2] - 2026-12-10
 
 ### 🎄 12/10 聖誕改版搶先看與巴哈官方情報置頂

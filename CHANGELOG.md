@@ -2,6 +2,11 @@
 
 本文件記錄《最後的克勞迪亞（Last Cloudia）》繁中攻略強度榜 PWA 之版本更新與資料管線變更。
 
+## [v2.3.4] - 2026-12-10
+
+### 🗑️ 移除 Altema 速報來源（`scripts/check_jp_news.py`）
+- Altema 速報（`altema.jp/lastcloudia/sokuhou`）自 2026-12-10 起連續實測回 HTTP 403（疑似機器人防護），每次執行都多一條 error 警告，故直接從檢查來源移除；`data/jp_news.json` 與 `data/guides.json` 的 `sources`／`jpSources` 也同步清除 `altema` 欄位。檢查來源現為官方英文 news、官方日文 news、Gamerch 三個。站內 Altema 傳送門連結（`src/utils.js`，使用者點開瀏覽用）不受影響。
+
 ## [v2.3.3] - 2026-12-10
 
 ### 📰 日版官方與 wiki 情報每 2 小時自動檢查（GitHub Actions 自行提交）

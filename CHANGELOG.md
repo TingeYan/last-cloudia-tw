@@ -2,6 +2,16 @@
 
 本文件記錄《最後的克勞迪亞（Last Cloudia）》繁中攻略強度榜 PWA 之版本更新與資料管線變更。
 
+## [v2.3.5] - 2026-12-10
+
+### ⚙️ 修復自動排程延遲／漏跑與 `news-check` 未部署 Pages 問題
+- **錯開整點 `:00` 排程尖峰（`.github/workflows/sync-and-pages.yml`、`.github/workflows/news-check.yml`）**：
+  - 將每日完整同步排程從 `0 20 * * *` 改為 `23 20 * * *`（台灣時間 `04:23`），情報檢查排程從 `0 0,2,... * * *` 改為 `17 0,2,4,6,8,10,12,14 * * *`（台灣時間 `08:17`–`22:17`），避開 GitHub Actions 全球整點擁塞；並將 `concurrency.cancel-in-progress` 設為 `false`，防止後續推送誤砍進行中的排程同步。
+- **解決 `GITHUB_TOKEN` 推送不觸發部署的架構斷層（`.github/workflows/news-check.yml`）**：
+  - GitHub 安全規則禁止預設 `GITHUB_TOKEN` 的 `git push` 觸發另一支 workflow 的 `on: push`。已於 `news-check.yml` 補齊 `pages: write`／`id-token: write` 權限與內建 `deploy-pages` job（當 `pushed == 'true'` 或 `workflow_dispatch` 時直接部署 Pages）。
+- **防止每日完整同步覆蓋日版快訊（`scripts/sync_data.py`）**：
+  - 重寫 `data/guides.json` 時自動讀取並保留 `data/jp_news.json` 的 `jpPosts` 與 `jpSources`，確保兩套自動化排程無縫銜接。
+
 ## [v2.3.4] - 2026-12-10
 
 ### 🗑️ 移除 Altema 速報來源（`scripts/check_jp_news.py`）

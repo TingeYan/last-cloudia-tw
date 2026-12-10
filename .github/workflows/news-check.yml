@@ -2,22 +2,31 @@ name: JP・官方情報每 2 小時檢查
 
 # 輕量新聞檢查：只抓官方日文／英文 news、Gamerch 的最新標題，
 # 寫入 data/jp_news.json 並更新 data/guides.json 的 jpPosts。
-# 不跑完整同步（scripts/sync_data.py 仍每天 04:00 TW 跑一次，翻譯預算
+# 不跑完整同步（scripts/sync_data.py 仍每天 04:23 TW 跑一次，翻譯預算
 # 900 秒、Gemini 429 風險高，不適合每 2 小時跑）。
-# 本 workflow 不部署 Pages；push 到 main 後，現有的 sync-and-pages.yml
-# 的 push 觸發會負責部署。
+# 註：預設 GITHUB_TOKEN 推送回 main 不會觸發其他 workflow 的 on: push，
+# 因此由本 workflow 的 deploy-pages job 在有新情報時直接負責發布 Pages。
 on:
   schedule:
-    # UTC 00,02,04,06,08,10,12,14 = 台灣時間 08,10,12,14,16,18,20,22
-    - cron: '0 0,2,4,6,8,10,12,14 * * *'
+    # 避開 UTC :00 全球最忙碌整點，改於 :17 分執行
+    # UTC 00:17..14:17 = 台灣時間 08:17, 10:17, 12:17, 14:17, 16:17, 18:17, 20:17, 22:17
+    - cron: '17 0,2,4,6,8,10,12,14 * * *'
   workflow_dispatch:
 
 permissions:
   contents: write
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
 
 jobs:
   news-check:
     runs-on: ubuntu-latest
+    outputs:
+      pushed: ${{ steps.commit_push.outputs.pushed }}
     steps:
       - name: 檢出倉庫
         uses: actions/checkout@v4
@@ -31,6 +40,7 @@ jobs:
         run: python scripts/check_jp_news.py
 
       - name: 若有新情報則自動提交回 main
+        id: commit_push
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
@@ -38,6 +48,33 @@ jobs:
           if ! git diff --cached --quiet; then
             git commit -m "chore(news): 自動同步日版官方與 wiki 最新情報"
             git push
+            echo "pushed=true" >> "$GITHUB_OUTPUT"
           else
             echo "情報無變動，略過提交。"
+            echo "pushed=false" >> "$GITHUB_OUTPUT"
           fi
+
+  deploy-pages:
+    needs: news-check
+    if: needs.news-check.outputs.pushed == 'true' || github.event_name == 'workflow_dispatch'
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: 檢出最新檔案
+        uses: actions/checkout@v4
+        with:
+          ref: main
+
+      - name: 設定 GitHub Pages
+        uses: actions/configure-pages@v5
+
+      - name: 上傳靜態網站資產
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: '.'
+
+      - name: 發布至 GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4

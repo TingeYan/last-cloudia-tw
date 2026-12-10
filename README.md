@@ -42,8 +42,8 @@ $env:ZH_TRANSLATE_BUDGET_SEC="0"; python scripts/sync_data.py
 ```
 
 ## 自動化排程與檔案結構
-- **GitHub Actions（`.github/workflows/sync-and-pages.yml`）**：每天台灣時間凌晨 04:00（UTC 20:00）自動執行 `scripts/sync_data.py` 更新 `data/` 並自動部署至 GitHub Pages；亦支援手動觸發 `workflow_dispatch`。若於倉庫 Settings → Secrets and variables → Actions 新增 `GEMINI_API_KEY`，排程機器人將自動切換為 Gemini AI（預設 `gemini-3.5-flash-lite`）進行遊戲術語級繁中精譯。
-- **GitHub Actions（`.github/workflows/news-check.yml`）**：每天台灣時間 08:00–22:00 每 2 小時自動執行 `scripts/check_jp_news.py`（標準函式庫限定，無外部依賴），檢查日版官方與 wiki 有無新情報，有差異才 commit `data/jp_news.json` 與 `data/guides.json` 回 main；無變動不推空 commit。來源失敗或空白時單一來源標記 `error`／`empty`、不中斷整次執行；全部來源都無文章時保留舊 `jpPosts`。本 workflow 不部署 Pages，push 到 main 後由 `sync-and-pages.yml` 的 push 觸發負責部署。完整資料同步仍維持每天 04:00 跑 `sync_data.py`（翻譯預算 900 秒、Gemini 429 風險高，不適合每 2 小時跑）。
+- **GitHub Actions（`.github/workflows/sync-and-pages.yml`）**：每天台灣時間凌晨 04:23（UTC 20:23，避開整點擁塞）自動執行 `scripts/sync_data.py` 更新 `data/` 並自動部署至 GitHub Pages；亦支援手動觸發 `workflow_dispatch`。若於倉庫 Settings → Secrets and variables → Actions 新增 `GEMINI_API_KEY`，排程機器人將自動切換為 Gemini AI（預設 `gemini-3.5-flash-lite`）進行遊戲術語級繁中精譯。
+- **GitHub Actions（`.github/workflows/news-check.yml`）**：每天台灣時間 08:17–22:17 每 2 小時自動執行 `scripts/check_jp_news.py`（標準函式庫限定，無外部依賴），檢查日版官方與 wiki 有無新情報，有差異才 commit `data/jp_news.json` 與 `data/guides.json` 回 main 並由內建 `deploy-pages` job 直接部署至 GitHub Pages；無變動不推空 commit。亦支援手動觸發 `workflow_dispatch`。來源失敗或空白時單一來源標記 `error`／`empty`、不中斷整次執行；全部來源都無文章時保留舊 `jpPosts`。完整資料同步仍維持每天 04:23 跑 `sync_data.py`（翻譯預算 900 秒、Gemini 429 風險高，不適合每 2 小時跑）。
 - **主要檔案**：
   - `scripts/sync_data.py`：主資料抓取、試算表合併、翻譯管線與推薦配裝產生器
   - `scripts/check_jp_news.py`：日版官方與 wiki 最新情報輕量檢查（每 2 小時，標準函式庫限定）

@@ -2,8 +2,8 @@ name: 同步攻略資料並部署 GitHub Pages
 
 on:
   schedule:
-    # 每天台灣時間凌晨 04:00 (UTC 20:00) 自動同步最新試算表強度榜與巴哈攻略
-    - cron: '0 20 * * *'
+    # 每天台灣時間凌晨 04:23 (UTC 20:23，避開整點 :00 擁塞) 自動同步最新試算表強度榜與巴哈攻略
+    - cron: '23 20 * * *'
   workflow_dispatch:
     inputs:
       run_sync:
@@ -27,7 +27,7 @@ permissions:
 
 concurrency:
   group: pages
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
   sync-data:

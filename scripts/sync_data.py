@@ -1861,24 +1861,35 @@ def main() -> int:
         print(f"  [WARN] 巴哈姆特抓取失敗：{exc}", file=sys.stderr)
 
     guides_path = DATA_DIR / "guides.json"
-    if not baha_posts and guides_path.exists():
-        old_g = load_json_file(guides_path, {})
-        baha_posts = old_g.get("bahaPosts", [])
+    existing_guides = load_json_file(guides_path, {}) if guides_path.exists() else {}
+    if not baha_posts and existing_guides:
+        baha_posts = existing_guides.get("bahaPosts", [])
+
+    # 保留由 scripts/check_jp_news.py 維護的日版官方快訊（jpPosts / jpSources）
+    jp_news_data = load_json_file(DATA_DIR / "jp_news.json", {})
+    jp_posts = jp_news_data.get("posts") if isinstance(jp_news_data, dict) else None
+    if not isinstance(jp_posts, list):
+        jp_posts = existing_guides.get("jpPosts") if isinstance(existing_guides, dict) else None
+    jp_sources = jp_news_data.get("sources") if isinstance(jp_news_data, dict) else None
+    if not isinstance(jp_sources, dict):
+        jp_sources = existing_guides.get("jpSources") if isinstance(existing_guides, dict) else None
 
     print("[5/5] 正在原子寫入所有繁中結構化 JSON 至 data/...", flush=True)
     atomic_write_json(DATA_DIR / "skills.json", skills_norm)
     atomic_write_json(DATA_DIR / "units.json", units_merged)
     atomic_write_json(DATA_DIR / "arks.json", arks_merged)
     atomic_write_json(DATA_DIR / "equips.json", equips_norm)
-    atomic_write_json(
-        guides_path,
-        {
-            "updatedAt": status_log["syncedAt"],
-            "rerollGuide": reroll_zh,
-            "bahaPosts": baha_posts,
-            "curated": build_curated_guides(),
-        },
-    )
+    guides_payload: dict[str, Any] = {
+        "updatedAt": status_log["syncedAt"],
+        "rerollGuide": reroll_zh,
+        "bahaPosts": baha_posts,
+        "curated": build_curated_guides(),
+    }
+    if isinstance(jp_posts, list):
+        guides_payload["jpPosts"] = jp_posts
+    if isinstance(jp_sources, dict):
+        guides_payload["jpSources"] = jp_sources
+    atomic_write_json(guides_path, guides_payload)
 
     status_log["counts"] = {
         "units": len(units_merged),

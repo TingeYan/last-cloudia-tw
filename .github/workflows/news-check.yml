@@ -1,6 +1,6 @@
 name: JP・官方情報每 2 小時檢查
 
-# 輕量新聞檢查：只抓官方日文／英文 news、Altema、Gamerch 的最新標題，
+# 輕量新聞檢查：只抓官方日文／英文 news、Gamerch 的最新標題，
 # 寫入 data/jp_news.json 並更新 data/guides.json 的 jpPosts。
 # 不跑完整同步（scripts/sync_data.py 仍每天 04:00 TW 跑一次，翻譯預算
 # 900 秒、Gemini 429 風險高，不適合每 2 小時跑）。

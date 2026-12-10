@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""日版官方與日文 wiki 最新情報輕量檢查（v2.3.3）。
+"""日版官方與日文 wiki 最新情報輕量檢查（v2.3.4）。
 
 每 2 小時由 GitHub Actions 執行，負責官方／日文 wiki 的「新聞發現」，
 不跑完整資料同步（完整同步仍由 scripts/sync_data.py 每天 04:00 TW 執行，
@@ -11,14 +11,13 @@
      為 empty；保留為來源是為了將來 HTML 結構改變時能自動抓到）
   2. official_jp  官方日文 news：https://www.lastcloudia.com/news/
      （HTML 內含 /news/<數字 id>/ 文章連結，是目前最可靠的官方來源）
-  3. altema       Altema 速報：https://altema.jp/lastcloudia/sokuhou
-     （2026-12-10 實測回 HTTP 403，疑似機器人防護；且頁面本身偏舊，
-     metadata 上次更新為 2024-01-05，僅供補評價／確認）
-  4. gamerch      Gamerch 首頁：https://gamerch.com/lastcloudia/
+  3. gamerch      Gamerch 首頁：https://gamerch.com/lastcloudia/
      （首頁沒有帶日期的新聞列表，只有 wiki 攻略頁，2026-12-10 實測
      為 empty；僅供補充）
 
 不抓的來源：
+  - Altema 速報（altema.jp/lastcloudia/sokuhou）：2026-12-10 起連續
+    實測回 HTTP 403（疑似機器人防護），2026-12-10 移除。
   - ラスクラデータ保管庫（cf163808.cloudfree.jp）：DPS 數據站，不是新聞站。
   - GameWith 搜尋結果：沒有穩定的新聞列表 URL，不爬。
   - 官方 WP REST API（/wp-json/wp/v2/posts）：2026-12-10 實測回 HTTP 403。
@@ -198,12 +197,6 @@ SOURCES: list[dict] = [
         "url": "https://www.lastcloudia.com/news/",
         # JP articles are /news/<numeric id>/ ; category pages are excluded.
         "include": re.compile(r"/news/\d+/?$", re.IGNORECASE),
-    },
-    {
-        "name": "altema",
-        "label": "Altema 速報",
-        "url": "https://altema.jp/lastcloudia/sokuhou",
-        "include": re.compile(r"altema\.jp/lastcloudia/[^?]+", re.IGNORECASE),
     },
     {
         "name": "gamerch",

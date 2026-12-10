@@ -14,7 +14,7 @@
    - **社群權威 Google 試算表**：`Unit Tier List`（含 PvE/Arena/GVG 評分與第 13/15 欄實戰評語及特化亮點）、`Ark Tier List`（特性／可學技／乙太／PvP／聖物技評分）、`Reroll Guide`（首抽指引）。
    - **BWIKI 繁中對照庫（`data/bwiki_tw.json`）**：提供已校對之角色、聖物、技能與裝備譯名（強制檢核須含漢字且不含日文假名，阻斷生肉假名回流）。
    - **巴哈姆特哈啦區**：自動抓取攻略心得、官方情報與熱門討論索引。
-   - **日版官方與 wiki 情報（`scripts/check_jp_news.py`，每 2 小時）**：官方英文 news（`lastcloudia.com/en/news/`）、官方日文 news（`lastcloudia.com/news/`）、Altema 速報（`altema.jp/lastcloudia/sokuhou`）、Gamerch（`gamerch.com/lastcloudia/`），只取標題／連結／日期（原文，不翻譯），寫入 `data/jp_news.json` 並同步進 `data/guides.json` 的 `jpPosts`。ラスクラデータ保管庫是 DPS 數據站、不是新聞站，故不列入；官方 WP REST API 實測回 HTTP 403，故不使用。
+   - **日版官方與 wiki 情報（`scripts/check_jp_news.py`，每 2 小時）**：官方英文 news（`lastcloudia.com/en/news/`）、官方日文 news（`lastcloudia.com/news/`）、Gamerch（`gamerch.com/lastcloudia/`），只取標題／連結／日期（原文，不翻譯），寫入 `data/jp_news.json` 並同步進 `data/guides.json` 的 `jpPosts`。Altema 速報因連續實測回 HTTP 403，已於 v2.3.4 移除。ラスクラデータ保管庫是 DPS 數據站、不是新聞站，故不列入；官方 WP REST API 實測回 HTTP 403，故不使用。
 2. **三層繁體中文翻譯管線（`scripts/zh_rules.py` + `scripts/sync_data.py`）**：
    - **第一層・專業詞庫與本地快取**：優先採用 `data/zh_tw_glossary.json`、`data/bwiki_tw.json` 與 `data/zh_cache.json`（目前已累積 7,618 條精譯與快取），並將星盤技、啟示技、聖物可學技、乙太獎勵裝備與角色／聖物／個性／特技名稱全面納入回填。
    - **第二層・本地規則引擎（`scripts/zh_rules.py`）**：詞組表依長度由長到短精準匹配並加上詞元邊界防護，提供 0ms 離線直譯（涵蓋純面板數值 `STR／DEF／HP +X%`、種族殺手、屬性護盾、武器精通／增幅、異常與條件句型），並攔截半中半英殘缺譯名。

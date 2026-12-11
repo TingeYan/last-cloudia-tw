@@ -8,7 +8,7 @@ const state = {
   ui: {
     units: { query: '', sort: 'pve', role: 'all', attr: 'all', limit: 60, filtersOpen: false },
     arks: { query: '', sort: 'best', rarity: 'all', limit: 48, filtersOpen: false },
-    guides: { subTab: 'reroll', bahaQuery: '' }
+    guides: { subTab: 'reroll', bahaQuery: '', jpQuery: '' }
   }
 };
 
@@ -177,6 +177,22 @@ async function registerServiceWorker() {
 
 function formatSyncedLabel(iso) {
   if (!iso || typeof iso !== 'string') return '最新';
+  const dt = new Date(iso);
+  if (!Number.isNaN(dt.getTime())) {
+    const parts = new Intl.DateTimeFormat('en-US', {
+      timeZone: 'Asia/Taipei',
+      month: '2-digit',
+      day: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
+      hour12: false,
+    }).formatToParts(dt);
+    const get = (type) => parts.find((p) => p.type === type)?.value || '';
+    const hour = get('hour') === '24' ? '00' : get('hour');
+    if (get('month') && get('day') && hour && get('minute')) {
+      return `${get('month')}-${get('day')} ${hour}:${get('minute')}`;
+    }
+  }
   const m = iso.match(/^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})/);
   if (m) return `${m[2]}-${m[3]} ${m[4]}:${m[5]}`;
   return iso.slice(0, 10);
@@ -202,7 +218,10 @@ async function bootstrap() {
 
     if (statusEl) {
       const synced = formatSyncedLabel(meta?.syncedAt);
-      statusEl.textContent = `角色 ${units.length} · 聖物 ${arks.length} · 更新 ${synced}`;
+      const checked = meta?.newsCheckedAt ? formatSyncedLabel(meta.newsCheckedAt) : '';
+      statusEl.textContent = checked
+        ? `角色 ${units.length} · 聖物 ${arks.length} · 圖鑑 ${synced} · 巡檢 ${checked}`
+        : `角色 ${units.length} · 聖物 ${arks.length} · 圖鑑 ${synced}`;
     }
 
     if (forceBypassHttpCache) {

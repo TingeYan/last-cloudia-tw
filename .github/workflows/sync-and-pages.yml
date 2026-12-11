@@ -1,15 +1,12 @@
 name: 同步攻略資料並部署 GitHub Pages
 
 on:
-  schedule:
-    # 每天台灣時間凌晨 04:23 (UTC 20:23，避開整點 :00 擁塞) 自動同步最新試算表強度榜與巴哈攻略
-    - cron: '23 20 * * *'
   workflow_dispatch:
     inputs:
       run_sync:
         description: '是否同時執行資料同步腳本'
         required: false
-        default: false
+        default: true
         type: boolean
       fill_top_zh:
         description: '是否在雲端補齊前120大熱門角缺口翻譯'
@@ -31,7 +28,7 @@ concurrency:
 
 jobs:
   sync-data:
-    if: github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && (inputs.run_sync || inputs.fill_top_zh))
+    if: github.event_name == 'workflow_dispatch' && (inputs.run_sync || inputs.fill_top_zh)
     runs-on: ubuntu-latest
     steps:
       - name: 檢出倉庫

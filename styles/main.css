@@ -905,6 +905,18 @@ img {
   background: var(--primary-soft);
 }
 
+.jp-news-item {
+  flex-wrap: wrap;
+}
+
+.jp-news-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+  flex-wrap: wrap;
+}
+
 /* Stat Bars & Detail */
 .stat-grid {
   display: grid;
@@ -1084,6 +1096,10 @@ img {
 
   .brand-sub {
     font-size: 11px;
+    white-space: normal;
+    line-height: 1.35;
+    overflow: visible;
+    text-overflow: clip;
   }
 
   .header-actions {

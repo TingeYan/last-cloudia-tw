@@ -10,6 +10,13 @@ import {
 import { showUnitWikiModal } from './unitsView.js';
 import { showArkDetail } from './arksView.js';
 
+const JP_SOURCE_LABELS = {
+  altema_rss: 'Altema 攻略',
+  official_jp: '官方日文',
+  official_en: '官方英文',
+  gamerch: 'Gamerch'
+};
+
 export function renderGuidesView(container, ctx) {
   const { db, state } = ctx;
   const ui = state.ui.guides;
@@ -91,6 +98,7 @@ export function renderGuidesView(container, ctx) {
       <button type="button" class="chip ${ui.subTab === 'reroll' ? 'is-active' : ''}" data-sub="reroll">🌟 首抽推薦榜 (Reroll)</button>
       <button type="button" class="chip ${ui.subTab === 'starter' ? 'is-active' : ''}" data-sub="starter">📘 新手開局與刷關攻略</button>
       <button type="button" class="chip ${ui.subTab === 'baha' ? 'is-active' : ''}" data-sub="baha">💬 巴哈姆特精華精選 (${(guides.bahaPosts || []).length})</button>
+      <button type="button" class="chip ${ui.subTab === 'jpnews' ? 'is-active' : ''}" data-sub="jpnews">📰 日版／Altema 速報 (${(guides.jpPosts || []).length})</button>
     </div>
     <div id="g-body"></div>
   `;
@@ -227,6 +235,59 @@ export function renderGuidesView(container, ctx) {
           </div>
         </div>
       `;
+      return;
+    }
+
+    if (ui.subTab === 'jpnews') {
+      const jpPosts = guides.jpPosts || [];
+      const renderJpRows = () => {
+        const jq = (ui.jpQuery || '').trim().toLowerCase();
+        const matched = jpPosts.filter((p) => !jq || `${p.title} ${p.category || ''} ${p.summary || ''} ${p.source || ''}`.toLowerCase().includes(jq));
+        return matched.map((p) => {
+          const srcLabel = JP_SOURCE_LABELS[p.source] || p.source || '日版情報';
+          const srcLang = p.source === 'official_en' ? 'en' : 'ja';
+          return `
+            <div class="baha-item jp-news-item">
+              <div style="min-width:0;flex:1 1 240px;">
+                <div class="skill-row-title">${escapeHtml(p.title)}</div>
+                ${p.summary ? `<div class="skill-row-desc" style="margin:4px 0;">${escapeHtml(p.summary)}</div>` : ''}
+                <div class="card-sub">
+                  <span class="badge">${escapeHtml(srcLabel)}</span>
+                  ${p.category ? `<span class="badge">${escapeHtml(p.category)}</span>` : ''}
+                  ${p.date ? `<span>📅 ${escapeHtml(p.date)}</span>` : ''}
+                </div>
+              </div>
+              <div class="jp-news-actions">
+                <a class="btn btn-primary btn-sm" href="${escapeHtml(buildTranslatePortalUrl(p.url, srcLang))}" target="_blank" rel="noopener noreferrer">🌐 繁中直譯 ↗</a>
+                <a class="btn btn-outline btn-sm" href="${escapeHtml(p.url)}" target="_blank" rel="noopener noreferrer">原文 ↗</a>
+              </div>
+            </div>
+          `;
+        }).join('') || '<div class="empty-box">目前尚無符合關鍵字的日版／Altema 速報文章。</div>';
+      };
+
+      bodyEl.innerHTML = `
+        <section class="toolbar">
+          <div class="toolbar-row baha-toolbar-row">
+            <input type="search" class="input search-input" id="jp-search"
+                   placeholder="篩選日版與 Altema 更新關鍵字（如：開眼、スキル、ガチャ、コラボ）…"
+                   value="${escapeHtml(ui.jpQuery || '')}" />
+            <a class="btn btn-outline btn-sm" href="${escapeHtml(buildTranslatePortalUrl('https://altema.jp/lastcloudia/', 'ja'))}" target="_blank" rel="noopener noreferrer">
+              開啟 Altema 繁中首頁 ↗
+            </a>
+          </div>
+        </section>
+        <div class="ux-hint-bar">
+          <span>💡 自動彙整 Altema RSS 與日版官網最新異動（無須爬蟲破防），點擊「🌐 繁中直譯」即以 Google 整頁翻譯閱讀原文攻略。</span>
+        </div>
+        <div class="baha-list" id="jp-news-list">${renderJpRows()}</div>
+      `;
+
+      const jpListEl = bodyEl.querySelector('#jp-news-list');
+      bodyEl.querySelector('#jp-search')?.addEventListener('input', (e) => {
+        ui.jpQuery = e.target.value;
+        if (jpListEl) jpListEl.innerHTML = renderJpRows();
+      });
       return;
     }
 

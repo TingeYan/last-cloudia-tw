@@ -1,18 +1,12 @@
-name: JP・官方情報每 2 小時檢查
+name: JP・官方情報巡檢（外部排程觸發）
 
 # 輕量新聞檢查：只抓官方日文／英文 news、Gamerch 的最新標題，
-# PAT 驗證 2026-12-10：經 fine-grained PAT（Contents + Workflows）由 API 更新。
-# 2026-12-10 16:37 乾淨重推：僅改註解，強制 GitHub 重新註冊排程（cron 與其餘內容不變）。
-# 寫入 data/jp_news.json 並更新 data/guides.json 的 jpPosts。
-# 不跑完整同步（scripts/sync_data.py 仍每天 04:23 TW 跑一次，翻譯預算
-# 900 秒、Gemini 429 風險高，不適合每 2 小時跑）。
+# 由外部排程（如 Muse）透過 workflow_dispatch 定時觸發；已移除不可靠的 GitHub 原生 schedule。
+# 寫入 data/jp_news.json、更新 data/guides.json 的 jpPosts，並刷新 data/meta.json 的 newsCheckedAt 供網頁顯示最新巡檢時間。
+# 不跑完整同步（scripts/sync_data.py 仍由 sync-and-pages.yml 執行）。
 # 註：預設 GITHUB_TOKEN 推送回 main 不會觸發其他 workflow 的 on: push，
-# 因此由本 workflow 的 deploy-pages job 在有新情報時直接負責發布 Pages。
+# 因此由本 workflow 的 deploy-pages job 在提交後直接負責發布 Pages。
 on:
-  schedule:
-    # 避開 UTC :00 全球最忙碌整點，改於 :17 分執行
-    # UTC 00:17..14:17 = 台灣時間 08:17, 10:17, 12:17, 14:17, 16:17, 18:17, 20:17, 22:17
-    - cron: '17 0,2,4,6,8,10,12,14 * * *'
   workflow_dispatch:
 
 permissions:
@@ -41,18 +35,18 @@ jobs:
       - name: 檢查日版官方與 wiki 最新情報
         run: python scripts/check_jp_news.py
 
-      - name: 若有新情報則自動提交回 main
+      - name: 若資料或巡檢時間有更新則自動提交回 main
         id: commit_push
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add data/jp_news.json data/guides.json
+          git add data/jp_news.json data/guides.json data/meta.json
           if ! git diff --cached --quiet; then
-            git commit -m "chore(news): 自動同步日版官方與 wiki 最新情報"
+            git commit -m "chore(news): 同步日版官方情報與網頁巡檢時間"
             git push
             echo "pushed=true" >> "$GITHUB_OUTPUT"
           else
-            echo "情報無變動，略過提交。"
+            echo "資料無變動，略過提交。"
             echo "pushed=false" >> "$GITHUB_OUTPUT"
           fi
 

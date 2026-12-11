@@ -29,7 +29,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor, as_completed
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
@@ -1555,7 +1555,7 @@ def main() -> int:
     translator = BatchTranslator(ZH_CACHE_PATH)
 
     status_log: dict[str, Any] = {
-        "syncedAt": datetime.now(timezone.utc).astimezone().isoformat(timespec="seconds"),
+        "syncedAt": datetime.now(timezone(timedelta(hours=8))).isoformat(timespec="seconds"),
         "sources": {},
         "counts": {},
     }
@@ -1899,6 +1899,12 @@ def main() -> int:
         "bahaPosts": len(baha_posts),
         "zhCacheEntries": len(translator.cache),
     }
+    existing_meta = load_json_file(DATA_DIR / "meta.json", {})
+    if isinstance(existing_meta, dict):
+        if existing_meta.get("newsCheckedAt"):
+            status_log["newsCheckedAt"] = existing_meta["newsCheckedAt"]
+        if existing_meta.get("newsSources"):
+            status_log["newsSources"] = existing_meta["newsSources"]
     atomic_write_json(DATA_DIR / "meta.json", status_log)
     print(
         f"[DONE] 同步完成：角色 {len(units_merged)} / 聖物 {len(arks_merged)} / "

@@ -1,5 +1,5 @@
 {
-  "updatedAt": "2026-12-11T14:17:57+08:00",
+  "updatedAt": "2026-12-11T18:17:48+08:00",
   "sources": {
     "altema_rss": "ok",
     "official_en": "empty",
@@ -7,6 +7,14 @@
     "gamerch": "empty"
   },
   "posts": [
+    {
+      "title": "シダ戦の攻略と報酬｜ヒストミア",
+      "url": "https://altema.jp/lastcloudia/hisutomiashida",
+      "date": "2026-12-11",
+      "source": "altema_rss",
+      "category": "ヒストミア",
+      "summary": "ラスクラのシダ戦の攻略と報酬をご紹介。ラストクラウディアのヒストミアにて、シダの属性耐性やおすすめキャラ、おすすめアークや報酬などを紹介しています。"
+    },
     {
       "title": "クリスマス引換券の交換おすすめキャラ・アーク",
       "url": "https://altema.jp/lastcloudia/xmashikikaeken",
@@ -86,14 +94,6 @@
       "source": "altema_rss",
       "category": "その他攻略記事",
       "summary": "ラスクラのヒストミアの攻略と報酬をご紹介。ラストクラウディアの封印指定宝物殿「ヒストミア」の効率的な進め方や概要、作成可能な装備についても記載しています。"
-    },
-    {
-      "title": "シダ戦の攻略と報酬｜ヒストミア",
-      "url": "https://altema.jp/lastcloudia/hisutomiashida",
-      "date": "2026-12-10",
-      "source": "altema_rss",
-      "category": "ヒストミア",
-      "summary": "ラスクラのシダ戦の攻略と報酬をご紹介。ラストクラウディアのヒストミアにて、シダの属性耐性やおすすめキャラ、おすすめアークや報酬などを紹介しています。"
     },
     {
       "title": "ギルドバトルの解説と攻撃/防衛のコツ",

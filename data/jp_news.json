@@ -1,11 +1,92 @@
 {
-  "updatedAt": "2026-12-10T10:32:27+08:00",
+  "updatedAt": "2026-12-11T09:27:10+08:00",
   "sources": {
+    "altema_rss": "ok",
     "official_en": "empty",
     "official_jp": "ok",
     "gamerch": "empty"
   },
   "posts": [
+    {
+      "title": "神域開眼のやり方とおすすめキャラ",
+      "url": "https://altema.jp/lastcloudia/sinikikaigan",
+      "date": "2026-12-10",
+      "source": "altema_rss",
+      "category": "育成",
+      "summary": "ラスクラの神域開眼のやり方とおすすめキャラをご紹介。ラストクラウディアの神域開眼可能なキャラ一覧も記載しています。"
+    },
+    {
+      "title": "アークエーテル100%報酬まとめ",
+      "url": "https://altema.jp/lastcloudia/arkether",
+      "date": "2026-12-10",
+      "source": "altema_rss",
+      "category": "アーク",
+      "summary": "ラスクラのアークエーテル100%報酬アイテムと効果を一覧でご紹介。ラストクラウディアのアークを基準としてレア度毎に入手できる報酬をまとめています。"
+    },
+    {
+      "title": "エテマラおすすめアークランキング",
+      "url": "https://altema.jp/lastcloudia/etemaraark",
+      "date": "2026-12-10",
+      "source": "altema_rss",
+      "category": "アーク",
+      "summary": "ラスクラのエテマラおすすめアークランキングをご紹介。ラストクラウディアのアークエーテル報酬やエテマラの要点についても記載しています。"
+    },
+    {
+      "title": "ヒストミアの攻略と報酬",
+      "url": "https://altema.jp/lastcloudia/hisutomia",
+      "date": "2026-12-10",
+      "source": "altema_rss",
+      "category": "その他攻略記事",
+      "summary": "ラスクラのヒストミアの攻略と報酬をご紹介。ラストクラウディアの封印指定宝物殿「ヒストミア」の効率的な進め方や概要、作成可能な装備についても記載しています。"
+    },
+    {
+      "title": "シダ戦の攻略と報酬｜ヒストミア",
+      "url": "https://altema.jp/lastcloudia/hisutomiashida",
+      "date": "2026-12-10",
+      "source": "altema_rss",
+      "category": "ヒストミア",
+      "summary": "ラスクラのシダ戦の攻略と報酬をご紹介。ラストクラウディアのヒストミアにて、シダの属性耐性やおすすめキャラ、おすすめアークや報酬などを紹介しています。"
+    },
+    {
+      "title": "ギルドバトルの解説と攻撃/防衛のコツ",
+      "url": "https://altema.jp/lastcloudia/guildbattle",
+      "date": "2026-12-10",
+      "source": "altema_rss",
+      "category": "イベント",
+      "summary": "ラスクラのギルドバトルの解説と攻撃/防衛のコツを紹介。ラストクラウディアのGvGの開催情報やルール、攻撃/防御の編成や報酬を記載しています。"
+    },
+    {
+      "title": "最強スキル(技能/魔法)ランキング",
+      "url": "https://altema.jp/lastcloudia/osusumeginoumahou",
+      "date": "2026-12-10",
+      "source": "altema_rss",
+      "category": "ランキング",
+      "summary": "ラスクラの最強スキル(技能/魔法)ランキングをご紹介。ラストクラウディアの物理アタッカーや魔法アタッカー、ブレイカーやサブアタッカー、ヒーラーやタンクなど、役割別のおすすめスキルを記載しています。"
+    },
+    {
+      "title": "ガチャのおすすめはどれ？引くべきガチャを解説",
+      "url": "https://altema.jp/lastcloudia/hikubekika",
+      "date": "2026-12-10",
+      "source": "altema_rss",
+      "category": "ガチャ",
+      "summary": "ラスクラのおすすめガチャをご紹介。ラストクラウディアで現在開催されている英雄降臨祭ガチャのおすすめ度、ピックアップキャラやアークの評価、天井の仕組みについても記載しています。"
+    },
+    {
+      "title": "リセマラの効率的なやり方",
+      "url": "https://altema.jp/lastcloudia/risemarakoritu",
+      "date": "2026-12-10",
+      "source": "altema_rss",
+      "category": "初心者",
+      "summary": "ラスクラのリセマラの効率的なやり方をご紹介。ラストクラウディアのチュートリアルを早く進めるコツやリセマラ当たりキャラ/アーク、ガチャ演出の期待度も記載しています。"
+    },
+    {
+      "title": "リセマラ当たりランキング",
+      "url": "https://altema.jp/lastcloudia/risemara",
+      "date": "2026-12-10",
+      "source": "altema_rss",
+      "category": "ランキング",
+      "summary": "ラスクラのリセマラ当たりランキングをご紹介。ラストクラウディアのリセマラの要点や当たりキャラ/アークの詳細、リセマラの終了基準、リセマラ終了後の動きについても記載しています。"
+    },
     {
       "title": "2026.11.17 すべて コラボ開催記念！リポスト＆シェアキャンペーン!!",
       "url": "https://lastcloudia.com/news/7480/",

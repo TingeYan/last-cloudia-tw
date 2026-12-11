@@ -1,1 +1,23 @@
-{"syncedAt":"2026-12-10T14:59:56+08:00","sources":{"goldmine":"ok","tierSheet":"ok","bahamut":"ok"},"counts":{"units":307,"arks":309,"skills":3656,"equips":2119,"bahaPosts":28,"zhCacheEntries":9286}}
+{
+  "syncedAt": "2026-12-10T14:59:56+08:00",
+  "sources": {
+    "goldmine": "ok",
+    "tierSheet": "ok",
+    "bahamut": "ok"
+  },
+  "counts": {
+    "units": 307,
+    "arks": 309,
+    "skills": 3656,
+    "equips": 2119,
+    "bahaPosts": 28,
+    "zhCacheEntries": 9286
+  },
+  "newsCheckedAt": "2026-12-11T09:27:10+08:00",
+  "newsSources": {
+    "altema_rss": "ok",
+    "official_en": "empty",
+    "official_jp": "ok",
+    "gamerch": "empty"
+  }
+}

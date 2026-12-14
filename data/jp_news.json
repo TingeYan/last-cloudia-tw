@@ -1,12 +1,28 @@
 {
-  "updatedAt": "2026-12-11T18:17:48+08:00",
+  "updatedAt": "2026-12-14T12:18:00+08:00",
   "sources": {
     "altema_rss": "ok",
-    "official_en": "empty",
-    "official_jp": "ok",
+    "official_en": "error",
+    "official_jp": "error",
     "gamerch": "empty"
   },
   "posts": [
+    {
+      "title": "ヒストミアの攻略と報酬",
+      "url": "https://altema.jp/lastcloudia/hisutomia",
+      "date": "2026-12-14",
+      "source": "altema_rss",
+      "category": "その他攻略記事",
+      "summary": "ラスクラのヒストミアの攻略と報酬をご紹介。ラストクラウディアの封印指定宝物殿「ヒストミア」の効率的な進め方や概要、作成可能な装備についても記載しています。"
+    },
+    {
+      "title": "アリーナ最強ランキングとおすすめ編成",
+      "url": "https://altema.jp/lastcloudia/arenasaikyochara",
+      "date": "2026-12-14",
+      "source": "altema_rss",
+      "category": "ランキング",
+      "summary": "ラスクラのアリーナ最強ランキングとおすすめ編成をご紹介。ラストクラウディアの新キャラのTierや評価、キャラ/アークの詳細や評価基準、環境に沿ったパーティ編成も記載しています。"
+    },
     {
       "title": "シダ戦の攻略と報酬｜ヒストミア",
       "url": "https://altema.jp/lastcloudia/hisutomiashida",
@@ -86,14 +102,6 @@
       "source": "altema_rss",
       "category": "アーク",
       "summary": "ラスクラのエテマラおすすめアークランキングをご紹介。ラストクラウディアのアークエーテル報酬やエテマラの要点についても記載しています。"
-    },
-    {
-      "title": "ヒストミアの攻略と報酬",
-      "url": "https://altema.jp/lastcloudia/hisutomia",
-      "date": "2026-12-10",
-      "source": "altema_rss",
-      "category": "その他攻略記事",
-      "summary": "ラスクラのヒストミアの攻略と報酬をご紹介。ラストクラウディアの封印指定宝物殿「ヒストミア」の効率的な進め方や概要、作成可能な装備についても記載しています。"
     },
     {
       "title": "ギルドバトルの解説と攻撃/防衛のコツ",

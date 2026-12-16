@@ -55,7 +55,7 @@ jobs:
     if: needs.news-check.outputs.pushed == 'true' || github.event_name == 'workflow_dispatch'
     environment:
       name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
+      url: ${{ steps.deployment.outputs.page_url || steps.deployment_retry.outputs.page_url }}
     runs-on: ubuntu-latest
     steps:
       - name: 檢出最新檔案
@@ -73,4 +73,17 @@ jobs:
 
       - name: 發布至 GitHub Pages
         id: deployment
+        uses: actions/deploy-pages@v4
+        continue-on-error: true
+
+      # deploy-pages 偶爾查不到剛上傳的 github-pages artifact（GitHub API 同步延遲，
+      # 2026-12-11/14/15 三次失敗皆為此，artifact 實際存在），等一下再重試一次自癒，
+      # 避免暫時性失敗寄出失敗通知；重試再失敗才讓 job 真的紅燈。
+      - name: 等待 artifact 同步
+        if: steps.deployment.outcome == 'failure'
+        run: sleep 45
+
+      - name: 發布至 GitHub Pages（重試）
+        if: steps.deployment.outcome == 'failure'
+        id: deployment_retry
         uses: actions/deploy-pages@v4

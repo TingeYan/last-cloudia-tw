@@ -5,6 +5,7 @@
 1. Google Sheets 權威強度榜試算表（Unit Tier List / Ark Tier List / Reroll Guide）
 2. Last Cloudia Goldmine 公開 API（完整角色數值、星盤、聖物可學技、裝備與素材）
 3. 巴哈姆特《最後的克勞迪亞》哈啦區（最新繁中攻略心得與情報索引）
+4. 日服 Wiki（lastcloudiawiki.xyz.ci）主數據快照：僅補 Goldmine 尚未收錄的新角色／聖物
 
 核心處理：
 - 智慧角色／聖物映射（支援 [Insight] 啟示形態獨立評分條目與別稱匹配）
@@ -267,6 +268,7 @@ TERM_CORRECTIONS: list[tuple[str, str]] = [
     ("光屬性", "光屬性"),
     ("無屬性", "無屬性"),
     ("暴擊", "爆擊"),
+    ("概率", "機率"),
     ("物理攻擊力", "物攻"),
     ("魔法攻擊力", "魔攻"),
     ("魔法力", "魔攻"),
@@ -1059,6 +1061,361 @@ def normalize_materials(raw_items: list[dict[str, Any]]) -> list[dict[str, Any]]
     return out
 
 
+# ================= 日服 Wiki 補充來源（Goldmine 缺角時） =================
+# lastcloudiawiki.xyz.ci 為玩家整理的日服主數據快照。僅補 Goldmine 尚未
+# 收錄、且實裝日不晚於快照日的角色／聖物（以遊戲 ID 去重，Goldmine 優先，
+# 其更新後補充條目自然消失）；另為既有條目回填缺漏的繁中名／聖物特性。
+# 補充角色面板為滿級基礎值（無星盤加成資料），與 Goldmine 合計口徑不同，
+# 以 dataSource 標記並在 summaryZh 明示。任何失敗皆降級跳過，不中斷同步。
+
+WIKI_DATA_URL = "https://data.lastcloudiawiki.xyz.ci/"
+WIKI_SPECIES = {
+    1001: "soldier", 1002: "sniper", 1003: "knight", 1004: "sorcerer",
+    1005: "sorcerer", 2001: "beast", 2002: "plant", 2003: "insect",
+    2004: "bird", 2005: "creature", 2006: "undead", 2007: "stone",
+    2008: "machine", 2009: "spirit", 2010: "dragon", 2011: "god",
+    2012: "fish",
+}
+WIKI_EQUIP = {
+    10: "sword", 11: "axe", 12: "spear", 13: "hammer", 14: "bow",
+    15: "machine", 16: "claw", 17: "staff", 20: "armor", 21: "cloth",
+    22: "robe", 30: "accessory", 40: "skin",
+}
+WIKI_ELEM = {0: "neutral", 1: "fire", 2: "ice", 3: "earth",
+             4: "thunder", 5: "light", 6: "dark"}
+WIKI_ARK_RARITY = {1: "R", 2: "SR", 3: "SSR", 4: "LR", 5: "UR"}
+
+
+def _wiki_zh(text: Any) -> str:
+    """簡中原文轉繁中並套術語校正；含假名者視為未譯，不採信。"""
+    s = post_edit_zh(str(text or "").strip())
+    return s if s and has_cjk(s) and not has_kana(s) else ""
+
+
+def _wiki_max_level_text(levels: Any) -> tuple[str, str]:
+    rows = [r for r in levels if isinstance(r, dict)] if isinstance(levels, list) else []
+    if not rows:
+        return "", ""
+    top = max(rows, key=lambda r: to_int(r.get("lv")))
+    return str(top.get("textJa") or ""), _wiki_zh(top.get("text"))
+
+
+def apply_wiki_supplement(
+    units_merged: list[dict[str, Any]],
+    arks_merged: list[dict[str, Any]],
+    skills_norm: list[dict[str, Any]],
+    skill_by_id: dict[str, dict[str, Any]],
+    equips_norm: list[dict[str, Any]],
+    glossary: dict[str, Any],
+) -> dict[str, Any]:
+    current = fetch_json(WIKI_DATA_URL + "v1/current.json", timeout=20)
+    release = str((current or {}).get("release") or "")
+    if not re.fullmatch(r"[a-f0-9]{64}", release):
+        raise ValueError("wiki current.json release 無效")
+    base = f"{WIKI_DATA_URL}v1/releases/{release}/"
+    manifest = fetch_json(base + "data/manifest.json", timeout=20)
+    snapshot = str(manifest.get("snapshotDate") or "")
+    wiki_units = fetch_json(base + "data/units.json", timeout=30)
+    wiki_arks = fetch_json(base + "data/arks.json", timeout=30)
+
+    attr_zh_map = glossary.get("attributes", {})
+    type_zh_map = glossary.get("unit_types", {})
+    equip_zh_map = glossary.get("equip_types", {})
+    info: dict[str, Any] = {"snapshot": snapshot, "units": 0, "arks": 0,
+                            "skills": 0, "equips": 0, "zhBackfill": 0}
+
+    wiki_unit_by_id = {str(u.get("id")): u for u in wiki_units if isinstance(u, dict)}
+    wiki_ark_by_id = {str(a.get("id")): a for a in wiki_arks if isinstance(a, dict)}
+
+    # 既有條目繁中回填（僅補缺漏，不覆寫詞庫／BWIKI／既有譯文）。
+    # 只限快照日前 45 天內的新條目，避免整批取代英譯繁管線的既有譯文品質。
+    try:
+        recent_since = (datetime.strptime(snapshot, "%Y-%m-%d")
+                        - timedelta(days=45)).strftime("%Y-%m-%d")
+    except ValueError:
+        recent_since = snapshot
+    for u in units_merged:
+        if not u.get("releaseDate") or u["releaseDate"] < recent_since:
+            continue
+        w = wiki_unit_by_id.get(u["id"].replace("_insight", ""))
+        if w and (not has_cjk(re.sub("【啟示】", "", u.get("nameZh", "")))
+                  or has_kana(u.get("nameZh", ""))):
+            zh = _wiki_zh(w.get("name"))
+            if zh:
+                u["nameZh"] = ("【啟示】" if u.get("isInsight") else "") + zh
+                info["zhBackfill"] += 1
+    for a in arks_merged:
+        if not a.get("releaseDate") or a["releaseDate"] < recent_since:
+            continue
+        w = wiki_ark_by_id.get(a["id"])
+        if not w:
+            continue
+        if not has_cjk(a.get("nameZh", "")) or has_kana(a.get("nameZh", "")):
+            zh = _wiki_zh(w.get("name"))
+            if zh:
+                a["nameZh"] = zh
+                info["zhBackfill"] += 1
+        if not a.get("traitDescZh") or not has_cjk(a["traitDescZh"]):
+            _, zh = _wiki_max_level_text(w.get("levels"))
+            if zh:
+                a["traitDescZh"] = zh
+                info["zhBackfill"] += 1
+
+    existing_unit_ids = {u["id"].replace("_insight", "") for u in units_merged}
+    existing_ark_ids = {a["id"] for a in arks_merged}
+    missing_units = [
+        u for u in wiki_units
+        if str(u.get("id")) not in existing_unit_ids
+        and u.get("date") and snapshot and str(u["date"]) <= snapshot
+    ]
+    missing_arks = [
+        a for a in wiki_arks
+        if str(a.get("id")) not in existing_ark_ids
+        and a.get("date") and snapshot and str(a["date"]) <= snapshot
+    ]
+    if not missing_units and not missing_arks:
+        return info
+
+    passives = fetch_json(base + "data/passives.json", timeout=60)
+    media = fetch_json(base + "data/media.json", timeout=30)
+    equipment = fetch_json(base + "data/equipment.json", timeout=30)
+    skill_rows = fetch_json(base + "data/skills.json", timeout=30)
+    skill_row_by_id = {str(r[0]): r for r in skill_rows if isinstance(r, list) and r}
+    equip_by_id = {str(e.get("id")): e for e in equipment if isinstance(e, dict)}
+    active_cache: dict[int, dict[str, Any]] = {}
+
+    def active_detail(skill_id: int) -> dict[str, Any]:
+        shard_no = skill_id // 100000
+        if shard_no not in active_cache:
+            active_cache[shard_no] = fetch_json(
+                base + f"data/active/{shard_no}.json", timeout=60)
+        return active_cache[shard_no].get(str(skill_id)) or {}
+
+    def media_url(kind: str, key: str, index: int = 0) -> str:
+        val = (media.get(kind) or {}).get(key)
+        if isinstance(val, list):
+            val = val[index] if len(val) > index else ""
+        return base + val if isinstance(val, str) and val.startswith("media/") else ""
+
+    referenced_skill_ids: set[str] = set()
+    referenced_equip_ids: set[str] = set()
+
+    for w in missing_units:
+        uid = str(w["id"])
+        utype = WIKI_SPECIES.get(to_int(w.get("species")), "monster")
+        equippables = [WIKI_EQUIP[t] for t in (w.get("weapons") or []) + (w.get("armor") or [])
+                       if to_int(t) in WIKI_EQUIP]
+        if "accessory" not in equippables:
+            equippables.append("accessory")
+        exclusive = [e for e in equipment if str(e.get("unit")) == uid]
+        if any(to_int(e.get("type")) == 40 for e in exclusive) and "skin" not in equippables:
+            equippables.append("skin")
+        referenced_equip_ids.update(str(e["id"]) for e in exclusive)
+
+        attacks: list[dict[str, Any]] = []
+        attr_counts: dict[str, int] = {}
+        for slot in sorted(w.get("actions") or [], key=lambda s: to_int(s.get("slot"))):
+            slot_no = to_int(slot.get("slot"))
+            if slot_no < 1 or slot_no > 4:
+                continue
+            detail = active_detail(to_int(slot.get("id")))
+            if not detail:
+                continue
+            atk_attr = WIKI_ELEM.get(to_int(detail.get("elem")), "neutral")
+            if atk_attr != "neutral":
+                attr_counts[atk_attr] = attr_counts.get(atk_attr, 0) + 1
+            texts = detail.get("text") if isinstance(detail.get("text"), dict) else {}
+            texts_ja = detail.get("textJa") if isinstance(detail.get("textJa"), dict) else {}
+            top_key = str(max((int(k) for k in texts if str(k).isdigit()), default=0))
+            attacks.append({
+                "slot": ("skill1", "skill2", "skill3", "special")[slot_no - 1],
+                "name": _wiki_zh(detail.get("name")) or str(detail.get("alias") or ""),
+                "attr": atk_attr,
+                "attrZh": attr_zh_map.get(atk_attr, atk_attr),
+                "sct": to_int(detail.get("charge")),
+                "stock": to_int(detail.get("uses")),
+                "hitCount": "???",
+                "scaling": "",
+                "desc": str(texts_ja.get(top_key) or ""),
+                "descZh": _wiki_zh(texts.get(top_key)),
+            })
+        primary_attr = max(attr_counts, key=attr_counts.get) if attr_counts else "neutral"
+
+        traits: list[dict[str, str]] = []
+        for ranks in w.get("talents") or []:
+            if not ranks:
+                continue
+            p = passives.get(str(ranks[-1][1])) or {}
+            if p:
+                traits.append({
+                    "name": _wiki_zh(p.get("name")) or str(p.get("nameJa") or ""),
+                    "desc": str(p.get("textJa") or ""),
+                    "descZh": _wiki_zh(p.get("text")),
+                })
+
+        board_ids = [str(pid) for pid, _ in (w.get("innates") or []) if to_int(pid) < 70000000]
+        insight_ids = [str(pid) for pid, _ in (w.get("innates") or []) if to_int(pid) >= 70000000]
+        magic_ids = [str(m) for m in (w.get("magic") or [])]
+        referenced_skill_ids.update(board_ids + insight_ids + magic_ids)
+
+        stats_rows = w.get("stats") or []
+        units_merged.append({
+            "id": uid,
+            "name": str(w.get("nameJa") or w.get("alias") or ""),
+            "characterName": str(w.get("short") or ""),
+            "shiftName": str(w.get("form") or ""),
+            "nameZh": _wiki_zh(w.get("name")) or str(w.get("nameJa") or ""),
+            "icon": media_url("units", uid, 1) or media_url("units", uid, 0),
+            "type": utype,
+            "typeZh": type_zh_map.get(utype, utype),
+            "attr": primary_attr,
+            "attrZh": attr_zh_map.get(primary_attr, primary_attr),
+            "equippables": equippables,
+            "equippablesZh": [equip_zh_map.get(eq, eq) for eq in equippables],
+            "baseSC": 20,
+            "releaseDate": str(w.get("date") or ""),
+            "releaseType": "Limited" if w.get("gacha") else "",
+            "releaseTypeZh": "期間限定" if w.get("gacha") else "",
+            "stats": {k: to_int(stats_rows[i][1]) if i < len(stats_rows)
+                      and isinstance(stats_rows[i], list) and len(stats_rows[i]) > 1 else 0
+                      for i, k in enumerate(("hp", "mp", "str", "def", "int", "mnd"))},
+            "attrResists": {WIKI_ELEM[i + 1]: to_int((w.get("elements") or [0] * 6)[i])
+                            if i < len(w.get("elements") or []) else 0
+                            for i in range(6)},
+            "traits": traits,
+            "attacks": attacks,
+            "boardSkillIds": board_ids,
+            "insightSkillIds": insight_ids,
+            "sheetName": str(w.get("nameJa") or ""),
+            "isInsight": False,
+            "scores": {"pve": None, "arena": None, "gvgAtk": None, "gvgDef": None},
+            "tierLabel": "未列榜",
+            "rolesZh": [type_zh_map.get(utype, utype)],
+            "arenaRolesZh": [],
+            "gvgRolesZh": [],
+            "availabilityZh": "期間限定" if w.get("gacha") else "",
+            "summaryEn": "日服先行資料（Goldmine 尚未收錄），面板為滿級基礎值，"
+                         "未含星盤加成；強度評分待強度榜更新。",
+            "summaryZh": "",
+            "dataSource": "jpWiki",
+        })
+        info["units"] += 1
+
+    for w in missing_arks:
+        aid = str(w["id"])
+        trait_ja, trait_zh = _wiki_max_level_text(w.get("levels"))
+        learnable = [{"id": str(ls["id"]), "level": to_int(ls.get("lv"), 1),
+                      "apRate": to_int(ls.get("ap"), 1)}
+                     for ls in (w.get("learn") or []) if isinstance(ls, dict)]
+        referenced_skill_ids.update(ls["id"] for ls in learnable)
+        aer = None
+        reward_id = str(w.get("reward") or "")
+        if reward_id and reward_id != "0" and reward_id in equip_by_id:
+            aer = {"type": "Equip", "id": reward_id, "amount": 1}
+            referenced_equip_ids.add(reward_id)
+        ark_skill = None
+        action_id = to_int(w.get("action"))
+        if action_id:
+            detail = active_detail(action_id)
+            if detail:
+                texts = detail.get("text") if isinstance(detail.get("text"), dict) else {}
+                texts_ja = detail.get("textJa") if isinstance(detail.get("textJa"), dict) else {}
+                top_key = str(max((int(k) for k in texts if str(k).isdigit()), default=0))
+                ark_skill = {
+                    "name": _wiki_zh(detail.get("name")) or str(detail.get("alias") or ""),
+                    "desc": str(texts_ja.get(top_key) or ""),
+                    "descZh": _wiki_zh(texts.get(top_key)),
+                }
+        arks_merged.append({
+            "id": aid,
+            "name": str(w.get("nameJa") or w.get("alias") or ""),
+            "nameZh": _wiki_zh(w.get("name")) or str(w.get("nameJa") or ""),
+            "icon": media_url("arks", aid),
+            "rarity": WIKI_ARK_RARITY.get(to_int(w.get("rare")), ""),
+            "releaseDate": str(w.get("date") or ""),
+            "releaseType": "",
+            "releaseTypeZh": "",
+            "traitDesc": trait_ja,
+            "traitDescZh": trait_zh,
+            "learnableSkills": learnable,
+            "aer": aer,
+            "arkSkill": ark_skill,
+            "scores": {"trait": None, "learnables": None, "aer": None,
+                       "pvp": None, "arkSkill": None, "best": None},
+            "availabilityZh": "",
+            "summaryEn": "日服先行資料（Goldmine 尚未收錄），強度評分待強度榜更新。",
+            "summaryZh": "",
+            "dataSource": "jpWiki",
+        })
+        info["arks"] += 1
+
+    # 補齊被引用但 Goldmine 尚無的技能（星盤／超越／自帶魔法／聖物可學技）
+    for sid in sorted(referenced_skill_ids):
+        if sid in skill_by_id:
+            continue
+        row = skill_row_by_id.get(sid)
+        p = passives.get(sid) or {}
+        if not row and not p:
+            continue
+        entry = {
+            "id": sid,
+            "name": str((row[2] if row and len(row) > 2 else "") or p.get("nameJa") or ""),
+            "nameZh": _wiki_zh(row[1] if row and len(row) > 1 else p.get("name")),
+            "icon": media_url("skills", f"p{sid}"),
+            "types": ["passive"] if p else ["active"],
+            "sc": to_int(p.get("cost")) if p else to_int(row[4] if row and len(row) > 4 else 0),
+            "ap": to_int(p.get("ap")),
+            "desc": str(p.get("textJa") or ""),
+            "descZh": _wiki_zh(p.get("text")),
+            "dataSource": "jpWiki",
+        }
+        skills_norm.append(entry)
+        skill_by_id[sid] = entry
+        info["skills"] += 1
+
+    # 補齊專屬裝備／乙太獎勵裝備（僅限本次補充條目引用者）
+    existing_equip_ids = {e["id"] for e in equips_norm}
+    for eid in sorted(referenced_equip_ids):
+        if eid in existing_equip_ids:
+            continue
+        e = equip_by_id.get(eid)
+        if not e:
+            continue
+        etype = WIKI_EQUIP.get(to_int(e.get("type")), "")
+        attr = WIKI_ELEM.get(to_int(e.get("elem")), "neutral")
+        max_stats = e.get("maxStats") or e.get("stats") or []
+        effects = e.get("effects") or []
+        eff = effects[-1] if effects and isinstance(effects[-1], dict) else {}
+        equips_norm.append({
+            "id": eid,
+            "name": str(e.get("nameJa") or ""),
+            "nameZh": _wiki_zh(e.get("name")),
+            "icon": media_url("items", eid),
+            "rarity": normalize_rarity_label(e.get("rare")),
+            "rarityRank": rarity_rank(e.get("rare")),
+            "type": etype,
+            "typeZh": equip_zh_map.get(etype, etype),
+            "attr": attr,
+            "attrZh": attr_zh_map.get(attr, attr),
+            "stats": {k: to_int(max_stats[i]) if i < len(max_stats) else 0
+                      for i, k in enumerate(("hp", "mp", "str", "def", "int", "mnd"))},
+            "desc": str(eff.get("textJa") or e.get("textJa") or ""),
+            "descZh": _wiki_zh(eff.get("text") or e.get("text")),
+            "dataSource": "jpWiki",
+        })
+        info["equips"] += 1
+
+    units_merged.sort(key=lambda u: (
+        -(u["scores"]["pve"] if u["scores"]["pve"] is not None else -1.0),
+        -(u["scores"]["gvgAtk"] if u["scores"]["gvgAtk"] is not None else -1.0),
+        u.get("releaseDate") or "",
+    ))
+    arks_merged.sort(key=lambda a: (
+        -(a["scores"]["best"] if a["scores"]["best"] is not None else -1.0),
+        -rarity_rank(a.get("rarity")),
+    ))
+    return info
+
 def tier_badge_from_score(score: float | None) -> str:
     if score is None:
         return "待評定"
@@ -1593,6 +1950,21 @@ def main() -> int:
         arks_merged = merge_ark_tiers([], gm_arks, glossary)
         reroll_raw = []
 
+    print("[2.5/5] 正在檢查日服 Wiki 補充來源（Goldmine 缺角）...", flush=True)
+    try:
+        wiki_info = apply_wiki_supplement(
+            units_merged, arks_merged, skills_norm, skill_by_id, equips_norm, glossary)
+        status_log["sources"]["jpWiki"] = (
+            f"ok snapshot={wiki_info['snapshot']} +units={wiki_info['units']} "
+            f"+arks={wiki_info['arks']} +skills={wiki_info['skills']} "
+            f"+equips={wiki_info['equips']} zhBackfill={wiki_info['zhBackfill']}")
+        print(f"  [OK] 日服 Wiki 快照 {wiki_info['snapshot']}：補角色 {wiki_info['units']} / "
+              f"聖物 {wiki_info['arks']} / 技能 {wiki_info['skills']} / 裝備 {wiki_info['equips']}，"
+              f"繁中回填 {wiki_info['zhBackfill']} 處")
+    except Exception as exc:
+        status_log["sources"]["jpWiki"] = f"error: {exc}"
+        print(f"  [WARN] 日服 Wiki 補充來源失敗，跳過：{exc}", file=sys.stderr)
+
     print("[3/5] 正在執行三層繁體中文翻譯管線（帶本地快取）...", flush=True)
     # 收集需翻譯文本（優先確保玩家會看到的短評、特性、特技、核心技能、乙太裝備全面繁中化）
     active_skill_ids: set[str] = set()
@@ -1606,9 +1978,10 @@ def main() -> int:
             active_skill_ids.add(sid)
 
     texts_summaries = (
-        [u.get("summaryBaseEn", u.get("summaryEn", "")) for u in units_merged]
+        [u.get("summaryBaseEn", u.get("summaryEn", "")) for u in units_merged
+         if u.get("dataSource") != "jpWiki"]
         + [u.get("summaryNicheEn", "") for u in units_merged]
-        + [a.get("summaryEn", "") for a in arks_merged]
+        + [a.get("summaryEn", "") for a in arks_merged if a.get("dataSource") != "jpWiki"]
         + [item["title"] for item in reroll_raw]
         + [item["body"] for item in reroll_raw]
     )
@@ -1616,11 +1989,15 @@ def main() -> int:
 
     texts_unit_details = []
     for u in units_merged:
+        if u.get("dataSource") == "jpWiki":
+            continue
         for t in u.get("traits", []):
             texts_unit_details.append(t.get("desc", ""))
         for atk in u.get("attacks", []):
             texts_unit_details.append(atk.get("desc", ""))
     for a in arks_merged:
+        if a.get("dataSource") == "jpWiki":
+            continue
         texts_unit_details.append(a.get("traitDesc", ""))
         if a.get("arkSkill"):
             texts_unit_details.append(a["arkSkill"].get("desc", ""))
@@ -1630,6 +2007,7 @@ def main() -> int:
         sk["desc"]
         for sk in skills_norm
         if sk["id"] in active_skill_ids and sk.get("desc")
+        and sk.get("dataSource") != "jpWiki"
     ]
     # 針對所有聖物可學技（玩家配裝真正會看）與高消費核心技補齊中文名稱
     texts_skill_names = [
@@ -1644,7 +2022,8 @@ def main() -> int:
     texts_equips = [
         eq["desc"]
         for eq in equips_norm
-        if eq.get("desc") and (eq["id"] in aer_equip_ids or eq.get("rarityRank", 0) >= 6)
+        if eq.get("desc") and eq.get("dataSource") != "jpWiki"
+        and (eq["id"] in aer_equip_ids or eq.get("rarityRank", 0) >= 6)
     ]
     translator.translate_missing(texts_equips, "核心／乙太裝備效果")
 
@@ -1665,16 +2044,21 @@ def main() -> int:
             if not exact_glossary_match(a, ark_map_zh)
             and (not has_cjk(a.get("nameZh", "")) or has_kana(a.get("nameZh", "")))
         ]
-        + [t.get("name", "") for u in units_merged for t in u.get("traits", [])]
-        + [atk.get("name", "") for u in units_merged for atk in u.get("attacks", [])]
+        + [t.get("name", "") for u in units_merged if u.get("dataSource") != "jpWiki"
+           for t in u.get("traits", [])]
+        + [atk.get("name", "") for u in units_merged if u.get("dataSource") != "jpWiki"
+           for atk in u.get("attacks", [])]
         + [eq["name"] for eq in equips_norm if eq["id"] in aer_equip_ids and (not has_cjk(eq.get("nameZh", "")) or has_kana(eq.get("nameZh", "")))]
     )
     translator.translate_missing(texts_names, "角色／聖物／個性／特技／乙太裝備名稱")
 
     # 其餘低優先裝備說明與裝備名稱（量大，續跑式補齊）
     texts_rest = (
-        [eq["desc"] for eq in equips_norm if eq.get("desc")]
-        + [eq["name"] for eq in equips_norm if eq.get("name") and eq.get("rarityRank", 0) >= 6]
+        [eq["desc"] for eq in equips_norm
+         if eq.get("desc") and eq.get("dataSource") != "jpWiki"]
+        + [eq["name"] for eq in equips_norm
+           if eq.get("name") and eq.get("rarityRank", 0) >= 6
+           and eq.get("dataSource") != "jpWiki"]
     )
     translator.translate_missing(texts_rest, "其餘裝備效果與高稀有裝備名稱")
 

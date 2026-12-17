@@ -1,1 +1,24 @@
-{"syncedAt":"2026-12-17T09:36:51+08:00","sources":{"goldmine":"ok","tierSheet":"ok","jpWiki":"ok snapshot=2026-12-10 +units=1 +arks=0 +skills=0 +equips=0 zhBackfill=5","bahamut":"ok"},"counts":{"units":308,"arks":310,"skills":3684,"equips":2131,"bahaPosts":28,"zhCacheEntries":11657},"newsCheckedAt":"2026-12-17T08:18:38+08:00","newsSources":{"altema_rss":"error","official_en":"error","official_jp":"error","gamerch":"empty"}}
+{
+  "syncedAt": "2026-12-17T09:36:51+08:00",
+  "sources": {
+    "goldmine": "ok",
+    "tierSheet": "ok",
+    "jpWiki": "ok snapshot=2026-12-10 +units=1 +arks=0 +skills=0 +equips=0 zhBackfill=5",
+    "bahamut": "ok"
+  },
+  "counts": {
+    "units": 308,
+    "arks": 310,
+    "skills": 3684,
+    "equips": 2131,
+    "bahaPosts": 28,
+    "zhCacheEntries": 11657
+  },
+  "newsCheckedAt": "2026-12-17T10:18:51+08:00",
+  "newsSources": {
+    "altema_rss": "error",
+    "official_en": "error",
+    "official_jp": "error",
+    "gamerch": "empty"
+  }
+}

@@ -1,12 +1,24 @@
 {
-  "updatedAt": "2026-12-14T12:18:00+08:00",
+  "updatedAt": "2026-12-28T16:19:28+08:00",
   "sources": {
-    "altema_rss": "ok",
-    "official_en": "error",
-    "official_jp": "error",
+    "altema_rss": "error",
+    "official_en": "empty",
+    "official_jp": "ok",
     "gamerch": "empty"
   },
   "posts": [
+    {
+      "title": "2026.12.24 すべて 雷轟の荒武者アデル登場記念！フォロー＆リポストキャンペーン!!",
+      "url": "https://lastcloudia.com/news/7491/",
+      "date": "2026-12-24",
+      "source": "official_jp"
+    },
+    {
+      "title": "2026.12.24 すべて ラスクラ！ゆく年くる年キャンペーン2027!!",
+      "url": "https://lastcloudia.com/news/7488/",
+      "date": "2026-12-24",
+      "source": "official_jp"
+    },
     {
       "title": "ヒストミアの攻略と報酬",
       "url": "https://altema.jp/lastcloudia/hisutomia",
